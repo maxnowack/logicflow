@@ -133,6 +133,7 @@ struct CaptureSession: Identifiable, Codable, Equatable, Sendable {
     var selectedRangeLowerBound: Int?
     var selectedRangeUpperBound: Int?
     var annotations: [DecoderAnnotation]
+    var activeDecoders: [DecoderConfiguration]
 
     var totalSamples: Int {
         samples.count
@@ -164,7 +165,8 @@ struct CaptureSession: Identifiable, Codable, Equatable, Sendable {
             cursorSamples: [],
             selectedRangeLowerBound: nil,
             selectedRangeUpperBound: nil,
-            annotations: []
+            annotations: [],
+            activeDecoders: []
         )
     }
 }
@@ -196,19 +198,53 @@ struct ExportResult: Codable, Equatable, Sendable {
 struct DecoderDescriptor: Identifiable, Codable, Equatable, Sendable {
     let id: String
     let displayName: String
+    let requiredChannels: [DecoderChannelRole]
+    let optionalChannels: [DecoderChannelRole]
+}
+
+enum DecoderChannelRole: String, Codable, CaseIterable, Identifiable, Sendable {
+    case scl
+    case sda
+    case clk
+    case mosi
+    case miso
+    case cs
+    case rx
+    case tx
+
+    var id: String { rawValue }
+
+    var title: String {
+        rawValue.uppercased()
+    }
+
+    var channelHints: [String] {
+        switch self {
+        case .scl: return ["scl", "clk", "clock"]
+        case .sda: return ["sda", "data"]
+        case .clk: return ["clk", "sck", "clock"]
+        case .mosi: return ["mosi", "copi", "sdo", "do"]
+        case .miso: return ["miso", "cipo", "sdi", "di"]
+        case .cs: return ["cs", "ss", "nss", "ce"]
+        case .rx: return ["rx", "rxd"]
+        case .tx: return ["tx", "txd"]
+        }
+    }
 }
 
 struct DecoderConfiguration: Codable, Equatable, Sendable {
-    let decoderID: String
-    let channelMap: [String: Int]
+    var decoderID: String
+    var channelMap: [DecoderChannelRole: Int]
 }
 
 struct DecoderAnnotation: Identifiable, Codable, Equatable, Sendable {
     let id: UUID
+    let decoderID: String
     let title: String
     let detail: String
     let startSample: Int
     let endSample: Int
+    let laneTitle: String
 }
 
 struct UserPresentableError: Error, Identifiable, Codable, Equatable, Sendable {

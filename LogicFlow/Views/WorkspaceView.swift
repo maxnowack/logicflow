@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct WorkspaceView: View {
@@ -44,6 +45,28 @@ struct WorkspaceView: View {
             TextField("Value", value: $model.captureConfiguration.captureLimit.value, format: .number)
                 .textFieldStyle(.roundedBorder)
                 .frame(width: 80)
+
+            if !model.availableDecoders.isEmpty, model.currentSession != nil {
+                Picker("Protocol", selection: Binding(
+                    get: { model.selectedDecoderID ?? model.availableDecoders.first?.id ?? "" },
+                    set: { model.selectedDecoderID = $0 }
+                )) {
+                    ForEach(model.availableDecoders) { decoder in
+                        Text(decoder.displayName).tag(decoder.id)
+                    }
+                }
+                .frame(width: 110)
+
+                Button("Decode") {
+                    Task {
+                        await model.runSelectedDecoder()
+                    }
+                }
+
+                Button(model.showsSecondaryPanel ? "Hide Analysis" : "Channels") {
+                    model.toggleSecondaryPanel()
+                }
+            }
 
             if model.appState == .capturing || model.appState == .uploadingFirmware || model.appState == .processingCapture {
                 ProgressView(value: model.captureProgress)
@@ -131,6 +154,8 @@ private struct EmptyWorkspaceView: View {
 private struct ChannelListView: View {
     @ObservedObject var model: AppModel
     let session: CaptureSession
+    @State private var editingChannelIndex: Int?
+    @State private var draftChannelName = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -139,23 +164,41 @@ private struct ChannelListView: View {
 
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(session.channelLabels.enumerated()), id: \.offset) { index, label in
-                    Button {
-                        model.setSelectedChannel(index)
-                    } label: {
-                        HStack {
-                            Circle()
-                                .fill(index == model.selectedChannelIndex ? Color.accentColor : Color.secondary.opacity(0.4))
-                                .frame(width: 6, height: 6)
+                    HStack {
+                        Circle()
+                            .fill(index == model.selectedChannelIndex ? Color.accentColor : Color.secondary.opacity(0.4))
+                            .frame(width: 6, height: 6)
+
+                        if editingChannelIndex == index {
+                            ChannelRenameField(
+                                text: $draftChannelName,
+                                onCommit: { commitRename(for: index) },
+                                onCancel: { cancelRename() },
+                                onTab: { moveRenameFocus(from: index, direction: 1) },
+                                onBacktab: { moveRenameFocus(from: index, direction: -1) }
+                            )
+                            .frame(height: 28)
+                        } else {
                             Text(label)
                                 .font(.system(.callout, design: .monospaced))
-                            Spacer()
+                                .onTapGesture(count: 2) {
+                                    beginRename(index: index, currentName: label)
+                                }
                         }
-                        .frame(height: WaveformSurface.laneHeight)
-                        .padding(.horizontal, 8)
-                        .background(index == model.selectedChannelIndex ? Color.accentColor.opacity(0.12) : Color.clear)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
+
+                        Spacer()
                     }
-                    .buttonStyle(.plain)
+                    .contentShape(Rectangle())
+                    .frame(height: WaveformSurface.laneHeight)
+                    .padding(.horizontal, 8)
+                    .background(index == model.selectedChannelIndex ? Color.accentColor.opacity(0.12) : Color.clear)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .onTapGesture {
+                        if editingChannelIndex == index {
+                            return
+                        }
+                        model.setSelectedChannel(index)
+                    }
                 }
                 Spacer(minLength: 0)
             }
@@ -164,5 +207,130 @@ private struct ChannelListView: View {
         }
         .padding(.horizontal, 10)
         .background(Color(nsColor: .underPageBackgroundColor))
+    }
+
+    private func beginRename(index: Int, currentName: String) {
+        editingChannelIndex = index
+        draftChannelName = currentName
+        model.setSelectedChannel(index)
+    }
+
+    private func commitRename(for index: Int) {
+        model.renameChannel(index, to: draftChannelName)
+        editingChannelIndex = nil
+        draftChannelName = ""
+    }
+
+    private func cancelRename() {
+        editingChannelIndex = nil
+        draftChannelName = ""
+    }
+
+    private func moveRenameFocus(from index: Int, direction: Int) {
+        let labels = model.currentSession?.channelLabels ?? session.channelLabels
+        guard !labels.isEmpty else {
+            cancelRename()
+            return
+        }
+
+        model.renameChannel(index, to: draftChannelName)
+        let nextIndex = min(max(index + direction, 0), labels.count - 1)
+        editingChannelIndex = nextIndex
+        draftChannelName = labels[nextIndex]
+        model.setSelectedChannel(nextIndex)
+    }
+}
+
+private struct ChannelRenameField: NSViewRepresentable {
+    @Binding var text: String
+    let onCommit: () -> Void
+    let onCancel: () -> Void
+    let onTab: () -> Void
+    let onBacktab: () -> Void
+
+    func makeNSView(context: Context) -> RenamingTextField {
+        let field = RenamingTextField()
+        field.delegate = context.coordinator
+        field.isBordered = true
+        field.focusRingType = .none
+        field.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+        field.backgroundColor = .textBackgroundColor
+        field.onCommit = onCommit
+        field.onCancel = onCancel
+        field.onTab = onTab
+        field.onBacktab = onBacktab
+        return field
+    }
+
+    func updateNSView(_ nsView: RenamingTextField, context: Context) {
+        if nsView.stringValue != text {
+            nsView.stringValue = text
+        }
+
+        nsView.onCommit = onCommit
+        nsView.onCancel = onCancel
+        nsView.onTab = onTab
+        nsView.onBacktab = onBacktab
+
+        if nsView.window?.firstResponder !== nsView.currentEditor() && nsView.window?.firstResponder !== nsView {
+            nsView.becomeFirstResponderAndSelectAll()
+        }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(text: $text)
+    }
+
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        @Binding var text: String
+
+        init(text: Binding<String>) {
+            _text = text
+        }
+
+        func controlTextDidChange(_ obj: Notification) {
+            guard let field = obj.object as? NSTextField else { return }
+            text = field.stringValue
+        }
+    }
+}
+
+private final class RenamingTextField: NSTextField {
+    var onCommit: (() -> Void)?
+    var onCancel: (() -> Void)?
+    var onTab: (() -> Void)?
+    var onBacktab: (() -> Void)?
+    private var didAutoFocus = false
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        switch event.keyCode {
+        case 36, 76:
+            onCommit?()
+            return true
+        case 48:
+            if event.modifierFlags.contains(.shift) {
+                onBacktab?()
+            } else {
+                onTab?()
+            }
+            return true
+        case 53:
+            onCancel?()
+            return true
+        default:
+            return super.performKeyEquivalent(with: event)
+        }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        becomeFirstResponderAndSelectAll()
+    }
+
+    func becomeFirstResponderAndSelectAll() {
+        guard let window, !didAutoFocus else { return }
+        didAutoFocus = true
+        window.makeFirstResponder(self)
+        currentEditor()?.selectAll(nil)
     }
 }

@@ -83,6 +83,7 @@ final class WaveformNSView: NSView {
     private var lastViewportPushTime: CFTimeInterval = 0
     private var currentScrollGestureMode: ScrollGestureMode?
     private var verticalScrollOffset: CGFloat = 0
+    private var viewportStartSampleFloat: CGFloat = 0
 
     override var acceptsFirstResponder: Bool { true }
     override var isFlipped: Bool { true }
@@ -142,6 +143,8 @@ final class WaveformNSView: NSView {
             palette.selection.setFill()
             NSBezierPath(rect: NSRect(x: min(startX, endX), y: WaveformSurface.rulerHeight, width: abs(endX - startX), height: bounds.height - WaveformSurface.rulerHeight)).fill()
         }
+
+        drawDecoderAnnotations(session.annotations, palette: palette)
     }
 
     override func scrollWheel(with event: NSEvent) {
@@ -157,12 +160,8 @@ final class WaveformNSView: NSView {
         case .horizontalPan:
             let panDelta = adjustedPanDelta(from: event.scrollingDeltaX, event: event)
             let samplesPerPoint = CGFloat(max(visibleSampleCount, 1)) / max(bounds.width, 1)
-            pendingPanSamples += panDelta * samplesPerPoint
-            let delta = Int(pendingPanSamples.rounded(.towardZero))
-
-            guard delta != 0 else { return }
-            pendingPanSamples -= CGFloat(delta)
-            applyViewport(startSample: viewportStartSample + delta, visibleSampleCount: visibleSampleCount, pushToModel: true)
+            let delta = panDelta * samplesPerPoint
+            applyViewport(startSampleFloat: viewportStartSampleFloat + delta, visibleSampleCount: visibleSampleCount, pushToModel: true)
         case .verticalScroll:
             let dominantDelta = abs(event.scrollingDeltaY) >= abs(event.scrollingDeltaX) ? event.scrollingDeltaY : event.scrollingDeltaX
             let adjustedDelta = adjustedPanDelta(from: dominantDelta, event: event)
@@ -265,7 +264,7 @@ final class WaveformNSView: NSView {
         ]
 
         let visibleDuration = Double(max(visibleSampleCount, 1)) / Double(max(session.sampleRateHz, 1))
-        let startTime = Double(viewportStartSample) / Double(max(session.sampleRateHz, 1))
+        let startTime = Double(viewportStartSampleFloat) / Double(max(session.sampleRateHz, 1))
         let tickSpacing = niceTickStep(for: visibleDuration, targetTickCount: max(Int(rect.width / 90), 4))
         let firstTick = floor(startTime / tickSpacing) * tickSpacing
         var tickTime = firstTick
@@ -345,8 +344,31 @@ final class WaveformNSView: NSView {
         label.draw(at: NSPoint(x: x + 4, y: 6), withAttributes: attributes)
     }
 
+    private func drawDecoderAnnotations(_ annotations: [DecoderAnnotation], palette: WaveformPalette) {
+        let visibleRange = viewportRange(totalSamples: session?.totalSamples ?? 0)
+        let visibleAnnotations = annotations.filter {
+            $0.endSample >= visibleRange.lowerBound && $0.startSample < visibleRange.upperBound
+        }
+
+        for (index, annotation) in visibleAnnotations.enumerated() {
+            let startX = xPosition(for: annotation.startSample, totalWidth: bounds.width)
+            let endX = xPosition(for: annotation.endSample, totalWidth: bounds.width)
+            let y = WaveformSurface.rulerHeight + 6 + CGFloat(index % 3) * 20
+            let rect = NSRect(x: startX, y: y, width: max(endX - startX, 48), height: 16)
+
+            palette.selection.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: 4, yRadius: 4).fill()
+
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: NSFont.monospacedSystemFont(ofSize: 10, weight: .medium),
+                .foregroundColor: palette.rulerText
+            ]
+            annotation.title.draw(in: rect.insetBy(dx: 4, dy: 2), withAttributes: attributes)
+        }
+    }
+
     private func viewportRange(totalSamples: Int) -> Range<Int> {
-        let lower = min(max(viewportStartSample, 0), max(totalSamples - 1, 0))
+        let lower = min(max(Int(floor(viewportStartSampleFloat)), 0), max(totalSamples - 1, 0))
         let upper = min(lower + visibleSampleCount, totalSamples)
         return lower..<max(upper, lower + 1)
     }
@@ -358,27 +380,35 @@ final class WaveformNSView: NSView {
         let newVisible = max(minVisible, min(Int(CGFloat(oldVisible) * factor), maxVisible))
         guard newVisible != oldVisible else { return }
 
-        let anchorSample = sampleIndex(for: x, session: session)
+        let anchorSample = samplePosition(for: x, session: session)
         let fraction = min(max(x / max(bounds.width, 1), 0), 1)
-        let newStart = anchorSample - Int(CGFloat(newVisible) * fraction)
-        applyViewport(startSample: newStart, visibleSampleCount: newVisible, pushToModel: true)
+        let newStart = anchorSample - CGFloat(newVisible) * fraction
+        applyViewport(startSampleFloat: newStart, visibleSampleCount: newVisible, pushToModel: true)
     }
 
     func setViewport(startSample: Int, visibleSampleCount: Int, fromModel: Bool) {
+        if fromModel,
+           startSample == viewportStartSample,
+           visibleSampleCount == self.visibleSampleCount {
+            return
+        }
+
         isApplyingModelViewport = fromModel
-        applyViewport(startSample: startSample, visibleSampleCount: visibleSampleCount, pushToModel: false)
+        applyViewport(startSampleFloat: CGFloat(startSample), visibleSampleCount: visibleSampleCount, pushToModel: false)
         isApplyingModelViewport = false
     }
 
-    private func applyViewport(startSample: Int, visibleSampleCount: Int, pushToModel: Bool) {
+    private func applyViewport(startSampleFloat: CGFloat, visibleSampleCount: Int, pushToModel: Bool) {
         guard let session else { return }
 
         let minVisible = min(16, max(session.totalSamples, 1))
         let clampedVisible = max(minVisible, min(visibleSampleCount, max(session.totalSamples, minVisible)))
-        let maxStart = max(session.totalSamples - clampedVisible, 0)
-        let clampedStart = min(max(startSample, 0), maxStart)
+        let maxStart = CGFloat(max(session.totalSamples - clampedVisible, 0))
+        let clampedStartFloat = min(max(startSampleFloat, 0), maxStart)
+        let clampedStart = Int(clampedStartFloat.rounded(.down))
 
-        let changed = clampedStart != viewportStartSample || clampedVisible != self.visibleSampleCount
+        let changed = clampedStartFloat != viewportStartSampleFloat || clampedVisible != self.visibleSampleCount
+        viewportStartSampleFloat = clampedStartFloat
         viewportStartSample = clampedStart
         self.visibleSampleCount = clampedVisible
 
@@ -471,14 +501,18 @@ final class WaveformNSView: NSView {
     }
 
     private func xPosition(for sample: Int, totalWidth: CGFloat) -> CGFloat {
-        let relative = CGFloat(sample - viewportStartSample) / CGFloat(max(visibleSampleCount, 1))
+        let relative = (CGFloat(sample) - viewportStartSampleFloat) / CGFloat(max(visibleSampleCount, 1))
         return relative * totalWidth
     }
 
-    private func sampleIndex(for x: CGFloat, session: CaptureSession) -> Int {
+    private func samplePosition(for x: CGFloat, session: CaptureSession) -> CGFloat {
         let fraction = min(max(x / max(bounds.width, 1), 0), 1)
-        let sample = viewportStartSample + Int(fraction * CGFloat(max(visibleSampleCount - 1, 1)))
-        return min(max(sample, 0), max(session.totalSamples - 1, 0))
+        let sample = viewportStartSampleFloat + fraction * CGFloat(max(visibleSampleCount - 1, 1))
+        return min(max(sample, 0), CGFloat(max(session.totalSamples - 1, 0)))
+    }
+
+    private func sampleIndex(for x: CGFloat, session: CaptureSession) -> Int {
+        Int(samplePosition(for: x, session: session).rounded(.toNearestOrAwayFromZero))
     }
 
     private func nearestCursorIndex(to x: CGFloat, session: CaptureSession) -> Int? {

@@ -72,4 +72,19 @@ final class MockAcquisitionServiceTests: XCTestCase {
             XCTAssertGreaterThan(sampleCount, 0)
         }
     }
+
+    func testDecoderCatalogAndMockOutputAreAvailable() async throws {
+        let service = MockAcquisitionService(initialScenario: .readyDevice)
+        let decoders = await service.listAvailableDecoders()
+
+        XCTAssertEqual(decoders.map(\.id), ["i2c", "spi", "uart"])
+
+        let annotations = try await service.runDecoder(
+            sessionID: UUID(),
+            decoderConfig: DecoderConfiguration(decoderID: "i2c", channelMap: [.scl: 0, .sda: 1])
+        )
+
+        XCTAssertFalse(annotations.isEmpty)
+        XCTAssertEqual(annotations.first?.decoderID, "i2c")
+    }
 }

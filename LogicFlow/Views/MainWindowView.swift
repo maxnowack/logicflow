@@ -55,7 +55,7 @@ struct MainWindowView: View {
                 }
                 .disabled(model.currentSession == nil)
 
-                Button(model.showsSecondaryPanel ? "Hide Details" : "Details") {
+                Button(model.showsSecondaryPanel ? "Hide Analysis" : "Analysis") {
                     model.toggleSecondaryPanel()
                 }
             }

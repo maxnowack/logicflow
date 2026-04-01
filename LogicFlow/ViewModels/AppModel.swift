@@ -12,6 +12,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var helperDiagnostics = HelperDiagnostics(protocolVersion: 1, backendName: "Loading", firmwareSearchPaths: [], buildDescription: "")
     @Published private(set) var diagnostics: [DiagnosticsEntry] = []
     @Published private(set) var recentSessions: [URL] = []
+    @Published private(set) var availableDecoders: [DecoderDescriptor] = []
+    @Published var selectedDecoderID: String?
     @Published var showsSecondaryPanel = false
     @Published var selectedScenario: MockDeviceScenario = .needsFirmware
     @Published var captureConfiguration: CaptureConfiguration = .default
@@ -53,6 +55,8 @@ final class AppModel: ObservableObject {
     func handleLaunch() async {
         log(category: "state", message: "App launched")
         helperDiagnostics = await service.getAppDiagnostics()
+        availableDecoders = await service.listAvailableDecoders()
+        selectedDecoderID = availableDecoders.first?.id
         await service.setScenario(selectedScenario)
         await refreshDevices()
     }
@@ -137,7 +141,8 @@ final class AppModel: ObservableObject {
                 cursorSamples: [],
                 selectedRangeLowerBound: nil,
                 selectedRangeUpperBound: nil,
-                annotations: []
+                annotations: [],
+                activeDecoders: []
             )
 
             transition(to: .capturing)
@@ -320,6 +325,84 @@ final class AppModel: ObservableObject {
 
     func setSelectedChannel(_ index: Int) {
         selectedChannelIndex = index
+    }
+
+    func renameChannel(_ index: Int, to name: String) {
+        guard var session = currentSession, session.channelLabels.indices.contains(index) else { return }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        session.channelLabels[index] = trimmed.isEmpty ? "D\(index)" : trimmed
+        currentSession = session
+    }
+
+    func autoMapSelectedDecoder() -> DecoderConfiguration? {
+        guard let session = currentSession,
+              let decoderID = selectedDecoderID,
+              let descriptor = availableDecoders.first(where: { $0.id == decoderID }) else {
+            return nil
+        }
+
+        var channelMap: [DecoderChannelRole: Int] = [:]
+        let labels = session.channelLabels.map { $0.lowercased() }
+
+        for role in descriptor.requiredChannels + descriptor.optionalChannels {
+            if let index = labels.enumerated().first(where: { _, label in
+                role.channelHints.contains { label.contains($0) }
+            })?.offset {
+                channelMap[role] = index
+            }
+        }
+
+        if channelMap.isEmpty {
+            switch decoderID {
+            case "i2c":
+                channelMap[.scl] = 0
+                channelMap[.sda] = 1
+            case "spi":
+                channelMap[.clk] = 0
+                channelMap[.mosi] = 1
+                channelMap[.miso] = 2
+                channelMap[.cs] = 3
+            case "uart":
+                channelMap[.rx] = 0
+                channelMap[.tx] = 1
+            default:
+                break
+            }
+        }
+
+        return DecoderConfiguration(decoderID: decoderID, channelMap: channelMap)
+    }
+
+    func runSelectedDecoder() async {
+        guard let session = currentSession,
+              let config = autoMapSelectedDecoder() else { return }
+
+        guard let descriptor = availableDecoders.first(where: { $0.id == config.decoderID }) else { return }
+        let missing = descriptor.requiredChannels.filter { config.channelMap[$0] == nil }
+        guard missing.isEmpty else {
+            handle(error: UserPresentableError(
+                title: "Decoder mapping incomplete",
+                body: "Rename or assign channels so \(descriptor.displayName) can find \(missing.map(\.title).joined(separator: ", ")).",
+                primaryAction: "Review Channels",
+                secondaryAction: nil,
+                diagnostics: "Missing roles: \(missing.map(\.rawValue).joined(separator: ","))"
+            ), fatal: false)
+            return
+        }
+
+        do {
+            let annotations = try await service.runDecoder(sessionID: session.id, decoderConfig: config)
+            guard var updatedSession = currentSession else { return }
+            updatedSession.annotations.removeAll { $0.decoderID == config.decoderID }
+            updatedSession.annotations.append(contentsOf: annotations)
+            updatedSession.annotations.sort { $0.startSample < $1.startSample }
+            updatedSession.activeDecoders.removeAll { $0.decoderID == config.decoderID }
+            updatedSession.activeDecoders.append(config)
+            currentSession = updatedSession
+            log(category: "decode", message: "Ran decoder \(config.decoderID) with \(annotations.count) annotations")
+        } catch {
+            handle(error: error, fatal: false)
+        }
     }
 
     private func finalizeCurrentSession(source: SessionSource) {

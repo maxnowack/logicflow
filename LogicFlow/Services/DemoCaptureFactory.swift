@@ -3,20 +3,34 @@ import Foundation
 enum DemoCaptureFactory: Sendable {
     nonisolated static func makeDemoSession(sampleCount: Int = 8_192, channelCount: Int = 8) -> CaptureSession {
         let samples = makeSampleBuffer(sampleCount: sampleCount, channelCount: channelCount)
+        let id = UUID()
+        let title = "Demo Capture"
+        let source = SessionSource.demo
+        let createdAt = Date()
+        let sampleRateHz = 8_000_000
+        let channelLabels = Array(DeviceProfile.weActLogicAnalyzerV1.preferredChannelLabels.prefix(channelCount))
+        let triggerSampleIndex = sampleCount / 3
+        let cursorSamples = [sampleCount / 4, sampleCount / 2]
+        let selectedRangeLowerBound = sampleCount / 3
+        let selectedRangeUpperBound = sampleCount / 3 + 600
+        let annotations: [DecoderAnnotation] = []
+        let activeDecoders: [DecoderConfiguration] = []
+
         return CaptureSession(
-            id: UUID(),
-            title: "Demo Capture",
-            source: .demo,
-            createdAt: Date(),
-            sampleRateHz: 8_000_000,
+            id: id,
+            title: title,
+            source: source,
+            createdAt: createdAt,
+            sampleRateHz: sampleRateHz,
             channelCount: channelCount,
-            channelLabels: DeviceProfile.weActLogicAnalyzerV1.preferredChannelLabels,
-            triggerSampleIndex: sampleCount / 3,
+            channelLabels: channelLabels,
+            triggerSampleIndex: triggerSampleIndex,
             samples: samples,
-            cursorSamples: [sampleCount / 4, sampleCount / 2],
-            selectedRangeLowerBound: sampleCount / 3,
-            selectedRangeUpperBound: sampleCount / 3 + 600,
-            annotations: []
+            cursorSamples: cursorSamples,
+            selectedRangeLowerBound: selectedRangeLowerBound,
+            selectedRangeUpperBound: selectedRangeUpperBound,
+            annotations: annotations,
+            activeDecoders: activeDecoders
         )
     }
 

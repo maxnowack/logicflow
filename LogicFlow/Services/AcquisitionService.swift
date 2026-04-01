@@ -231,17 +231,23 @@ actor MockAcquisitionService: AcquisitionServing {
     }
 
     func listAvailableDecoders() async -> [DecoderDescriptor] {
-        []
+        [
+            DecoderDescriptor(id: "i2c", displayName: "I2C", requiredChannels: [.scl, .sda], optionalChannels: []),
+            DecoderDescriptor(id: "spi", displayName: "SPI", requiredChannels: [.clk, .mosi, .miso], optionalChannels: [.cs]),
+            DecoderDescriptor(id: "uart", displayName: "UART", requiredChannels: [.rx], optionalChannels: [.tx])
+        ]
     }
 
     func runDecoder(sessionID: UUID, decoderConfig: DecoderConfiguration) async throws -> [DecoderAnnotation] {
-        _ = sessionID
-        _ = decoderConfig
-        throw Self.recoverableError(
-            title: "Decoder support is deferred",
-            body: "Capture, waveform inspection, persistence, and export are implemented in this milestone. Decoder overlays remain planned work.",
-            diagnostics: "runDecoder() intentionally unavailable in mock milestone"
-        )
+        guard capturePlans[sessionID] != nil || !sessionID.uuidString.isEmpty else {
+            throw Self.recoverableError(
+                title: "Decoder session unavailable",
+                body: "The capture session is no longer available for decoding.",
+                diagnostics: "Missing session for decoder run"
+            )
+        }
+
+        return Self.mockAnnotations(for: decoderConfig)
     }
 
     func exportCapture(session: CaptureSession, exportConfig: ExportConfiguration, destinationURL: URL) async throws -> ExportResult {
@@ -298,6 +304,30 @@ actor MockAcquisitionService: AcquisitionServing {
             return max((configuration.sampleRateMHz * 1_000 * configuration.captureLimit.value), 4_096)
         case .sampleCount:
             return max(configuration.captureLimit.value, 4_096)
+        }
+    }
+
+    nonisolated private static func mockAnnotations(for configuration: DecoderConfiguration) -> [DecoderAnnotation] {
+        switch configuration.decoderID {
+        case "i2c":
+            return [
+                DecoderAnnotation(id: UUID(), decoderID: "i2c", title: "START", detail: "I2C START", startSample: 320, endSample: 360, laneTitle: "I2C"),
+                DecoderAnnotation(id: UUID(), decoderID: "i2c", title: "0x3C", detail: "Address 0x3C Write", startSample: 360, endSample: 760, laneTitle: "I2C"),
+                DecoderAnnotation(id: UUID(), decoderID: "i2c", title: "0xA5", detail: "Data 0xA5 ACK", startSample: 760, endSample: 1180, laneTitle: "I2C")
+            ]
+        case "spi":
+            return [
+                DecoderAnnotation(id: UUID(), decoderID: "spi", title: "0x9F", detail: "Command: Read JEDEC ID", startSample: 540, endSample: 860, laneTitle: "SPI"),
+                DecoderAnnotation(id: UUID(), decoderID: "spi", title: "0xEF", detail: "MISO byte 0xEF", startSample: 860, endSample: 1100, laneTitle: "SPI"),
+                DecoderAnnotation(id: UUID(), decoderID: "spi", title: "0x40", detail: "MISO byte 0x40", startSample: 1100, endSample: 1340, laneTitle: "SPI")
+            ]
+        case "uart":
+            return [
+                DecoderAnnotation(id: UUID(), decoderID: "uart", title: "U", detail: "0x55 @ 115200 8N1", startSample: 420, endSample: 780, laneTitle: "UART"),
+                DecoderAnnotation(id: UUID(), decoderID: "uart", title: "A", detail: "0x41 @ 115200 8N1", startSample: 820, endSample: 1180, laneTitle: "UART")
+            ]
+        default:
+            return []
         }
     }
 }

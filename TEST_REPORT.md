@@ -14,7 +14,7 @@ swift test
 
 - Debug app build: PASS
 - Release app build: PASS
-- Automated unit/integration tests: PASS (`14` tests)
+- Automated unit/integration tests: PASS (`17` tests)
 
 ## Automated Coverage Included
 
@@ -32,6 +32,9 @@ swift test
 - `AppModel` demo flow to capture-complete state
 - recoverable error handling when helper scan fails
 - malformed capture event ordering without UI crash
+- channel rename based decoder auto-mapping
+- decoder catalog availability
+- decoder run appends annotations to session
 
 ## Hardware-Blocked Coverage
 
@@ -43,7 +46,7 @@ swift test
 
 ## Deferred Coverage
 
-- decoder overlays
 - snapshot tests for rendered waveform UI
 - golden-image rendering tests
 - real bundled XPC helper integration tests
+- real `libsigrokdecode` bridge execution against bundled decoders

@@ -34,6 +34,13 @@ struct SidebarView: View {
                         model.saveSession()
                     }
                     .disabled(model.currentSession == nil)
+
+                    Button("Run Decoder") {
+                        Task {
+                            await model.runSelectedDecoder()
+                        }
+                    }
+                    .disabled(model.currentSession == nil || model.selectedDecoderID == nil)
                 }
 
                 if !model.recentSessions.isEmpty {
@@ -64,6 +71,38 @@ struct SidebarView: View {
                         }
                     }
                     .pickerStyle(.menu)
+                }
+
+                if !model.availableDecoders.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Protocol")
+                            .font(.headline)
+                        Picker("Protocol", selection: Binding(
+                            get: { model.selectedDecoderID ?? model.availableDecoders.first?.id ?? "" },
+                            set: { model.selectedDecoderID = $0 }
+                        )) {
+                            ForEach(model.availableDecoders) { decoder in
+                                Text(decoder.displayName).tag(decoder.id)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                    }
+                }
+
+                if let session = model.currentSession, !session.annotations.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Decoded Events")
+                            .font(.headline)
+                        ForEach(session.annotations.prefix(12)) { annotation in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("\(annotation.laneTitle): \(annotation.title)")
+                                    .font(.subheadline)
+                                Text(annotation.detail)
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
                 }
 
                 if let export = model.lastExportResult {
