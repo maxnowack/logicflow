@@ -1,0 +1,532 @@
+import AppKit
+import SwiftUI
+
+struct WaveformSurface: NSViewRepresentable {
+    static let laneHeight: CGFloat = 44
+    static let rulerHeight: CGFloat = 30
+
+    @ObservedObject var model: AppModel
+    let session: CaptureSession
+
+    func makeNSView(context: Context) -> WaveformNSView {
+        let view = WaveformNSView()
+        view.viewportChanged = { start, visible in
+            Task { @MainActor in
+                model.updateViewport(startSample: start, visibleSampleCount: visible)
+            }
+        }
+        view.cursorMoved = { index, sample in
+            Task { @MainActor in
+                model.updateCursor(at: index, sample: sample)
+            }
+        }
+        view.selectionChanged = { range in
+            Task { @MainActor in
+                model.updateSelection(range: range)
+            }
+        }
+        view.channelSelected = { index in
+            Task { @MainActor in
+                model.setSelectedChannel(index)
+            }
+        }
+        view.zoomToFitRequested = {
+            Task { @MainActor in
+                model.zoomToFit()
+            }
+        }
+        view.verticalScrollChanged = { offset in
+            Task { @MainActor in
+                model.updateVerticalScrollOffset(offset)
+            }
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: WaveformNSView, context: Context) {
+        nsView.session = session
+        nsView.setViewport(startSample: model.viewportStartSample, visibleSampleCount: model.visibleSampleCount, fromModel: true)
+        nsView.setVerticalScrollOffset(model.verticalScrollOffset, fromModel: true)
+        nsView.selectedChannelIndex = model.selectedChannelIndex
+        nsView.theme = model.waveformTheme
+        nsView.needsDisplay = true
+    }
+}
+
+final class WaveformNSView: NSView {
+    private enum ScrollGestureMode {
+        case zoom
+        case horizontalPan
+        case verticalScroll
+    }
+
+    var session: CaptureSession? {
+        didSet { needsDisplay = true }
+    }
+    private(set) var viewportStartSample = 0
+    private(set) var visibleSampleCount = 1_024
+    var selectedChannelIndex = 0
+    var theme: WaveformTheme = .standard
+
+    var viewportChanged: ((Int, Int) -> Void)?
+    var cursorMoved: ((Int, Int) -> Void)?
+    var selectionChanged: ((ClosedRange<Int>?) -> Void)?
+    var channelSelected: ((Int) -> Void)?
+    var hoverChanged: ((Int?) -> Void)?
+    var zoomToFitRequested: (() -> Void)?
+    var verticalScrollChanged: ((CGFloat) -> Void)?
+
+    private var draggingCursorIndex: Int?
+    private var rangeSelectionAnchor: Int?
+    private var pendingPanSamples: CGFloat = 0
+    private var isApplyingModelViewport = false
+    private var lastViewportPushTime: CFTimeInterval = 0
+    private var currentScrollGestureMode: ScrollGestureMode?
+    private var verticalScrollOffset: CGFloat = 0
+
+    override var acceptsFirstResponder: Bool { true }
+    override var isFlipped: Bool { true }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        postsFrameChangedNotifications = true
+        window?.acceptsMouseMovedEvents = true
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.activeAlways, .mouseMoved, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let session else {
+            NSColor.windowBackgroundColor.setFill()
+            dirtyRect.fill()
+            return
+        }
+
+        let palette: any WaveformPalette = theme == .highContrast ? HighContrastPalette() : StandardPalette()
+        palette.background.setFill()
+        bounds.fill()
+
+        drawRuler(in: bounds, palette: palette, session: session)
+
+        for channel in 0..<session.channelCount {
+            let top = WaveformSurface.rulerHeight + CGFloat(channel) * WaveformSurface.laneHeight
+            drawLane(channel: channel, rect: NSRect(x: 0, y: top, width: bounds.width, height: WaveformSurface.laneHeight), palette: palette, session: session)
+        }
+
+        if let trigger = session.triggerSampleIndex {
+            drawMarker(sample: trigger, color: palette.trigger, label: "TRG")
+        }
+
+        for (index, cursor) in session.cursorSamples.enumerated() {
+            drawMarker(sample: cursor, color: index == 0 ? palette.cursorA : palette.cursorB, label: "C\(index + 1)")
+        }
+
+        if let selection = session.selectedRange {
+            let startX = xPosition(for: selection.lowerBound, totalWidth: bounds.width)
+            let endX = xPosition(for: selection.upperBound, totalWidth: bounds.width)
+            palette.selection.setFill()
+            NSBezierPath(rect: NSRect(x: min(startX, endX), y: WaveformSurface.rulerHeight, width: abs(endX - startX), height: bounds.height - WaveformSurface.rulerHeight)).fill()
+        }
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        guard let session else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        updateScrollGestureMode(for: event)
+
+        switch currentScrollGestureMode ?? scrollGestureMode(for: event) {
+        case .zoom:
+            let delta = event.scrollingDeltaY
+            let factor: CGFloat = delta > 0 ? 0.92 : 1.087
+            zoom(by: factor, anchoredAtX: point.x, session: session)
+        case .horizontalPan:
+            let panDelta = adjustedPanDelta(from: event.scrollingDeltaX, event: event)
+            let samplesPerPoint = CGFloat(max(visibleSampleCount, 1)) / max(bounds.width, 1)
+            pendingPanSamples += panDelta * samplesPerPoint
+            let delta = Int(pendingPanSamples.rounded(.towardZero))
+
+            guard delta != 0 else { return }
+            pendingPanSamples -= CGFloat(delta)
+            applyViewport(startSample: viewportStartSample + delta, visibleSampleCount: visibleSampleCount, pushToModel: true)
+        case .verticalScroll:
+            let dominantDelta = abs(event.scrollingDeltaY) >= abs(event.scrollingDeltaX) ? event.scrollingDeltaY : event.scrollingDeltaX
+            let adjustedDelta = adjustedPanDelta(from: dominantDelta, event: event)
+            applyVerticalScrollOffset(verticalScrollOffset + adjustedDelta)
+        }
+
+        resetScrollGestureModeIfNeeded(for: event)
+    }
+
+    override func magnify(with event: NSEvent) {
+        guard let session else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        let factor = max(0.5, min(1.5, 1 - event.magnification))
+        zoom(by: factor, anchoredAtX: point.x, session: session)
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        guard let session else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        hoverChanged?(sampleIndex(for: point.x, session: session))
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let session else { return }
+        window?.makeFirstResponder(self)
+        let point = convert(event.locationInWindow, from: nil)
+
+        if event.clickCount == 2 {
+            zoomToFitRequested?()
+            return
+        }
+
+        if let cursorIndex = nearestCursorIndex(to: point.x, session: session) {
+            draggingCursorIndex = cursorIndex
+            return
+        }
+
+        if event.modifierFlags.contains(.shift) {
+            rangeSelectionAnchor = sampleIndex(for: point.x, session: session)
+            selectionChanged?(nil)
+            return
+        }
+
+        if point.y > WaveformSurface.rulerHeight {
+            let channel = Int((point.y - WaveformSurface.rulerHeight) / WaveformSurface.laneHeight)
+            if (0..<session.channelCount).contains(channel) {
+                channelSelected?(channel)
+            }
+        }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let session else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        let sample = sampleIndex(for: point.x, session: session)
+
+        if let cursorIndex = draggingCursorIndex {
+            cursorMoved?(cursorIndex, sample)
+            return
+        }
+
+        if let anchor = rangeSelectionAnchor {
+            selectionChanged?(min(anchor, sample)...max(anchor, sample))
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        _ = event
+        draggingCursorIndex = nil
+        rangeSelectionAnchor = nil
+    }
+
+    override func keyDown(with event: NSEvent) {
+        switch event.charactersIgnoringModifiers {
+        case "+":
+            if let session {
+                zoom(by: 0.5, anchoredAtX: bounds.midX, session: session)
+            }
+        case "-":
+            if let session {
+                zoom(by: 2.0, anchoredAtX: bounds.midX, session: session)
+            }
+        case "f", "0":
+            zoomToFitRequested?()
+        default:
+            super.keyDown(with: event)
+        }
+    }
+
+    private func drawRuler(in rect: NSRect, palette: WaveformPalette, session: CaptureSession) {
+        palette.rulerBackground.setFill()
+        NSBezierPath(rect: NSRect(x: 0, y: 0, width: rect.width, height: WaveformSurface.rulerHeight)).fill()
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .center
+
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedSystemFont(ofSize: 10, weight: .regular),
+            .foregroundColor: palette.rulerText,
+            .paragraphStyle: paragraph
+        ]
+
+        let visibleDuration = Double(max(visibleSampleCount, 1)) / Double(max(session.sampleRateHz, 1))
+        let startTime = Double(viewportStartSample) / Double(max(session.sampleRateHz, 1))
+        let tickSpacing = niceTickStep(for: visibleDuration, targetTickCount: max(Int(rect.width / 90), 4))
+        let firstTick = floor(startTime / tickSpacing) * tickSpacing
+        var tickTime = firstTick
+
+        while tickTime <= startTime + visibleDuration + tickSpacing {
+            let x = CGFloat((tickTime - startTime) / visibleDuration) * rect.width
+            if x < -1 || x > rect.width + 1 {
+                tickTime += tickSpacing
+                continue
+            }
+
+            palette.grid.setStroke()
+            NSBezierPath.strokeLine(from: NSPoint(x: x, y: 0), to: NSPoint(x: x, y: rect.height))
+            let label = String(format: "%.6f s", tickTime)
+            let labelX = min(max(x - 40, 4), rect.width - 84)
+            label.draw(in: NSRect(x: labelX, y: 8, width: 80, height: 12), withAttributes: attributes)
+            tickTime += tickSpacing
+        }
+    }
+
+    private func drawLane(channel: Int, rect: NSRect, palette: WaveformPalette, session: CaptureSession) {
+        let visibleTop = WaveformSurface.rulerHeight + verticalScrollOffset
+        let visibleBottom = visibleTop + bounds.height - WaveformSurface.rulerHeight
+        guard rect.maxY >= visibleTop, rect.minY <= visibleBottom else { return }
+
+        if channel == selectedChannelIndex {
+            palette.selectedLane.setFill()
+            NSBezierPath(rect: rect).fill()
+        }
+
+        palette.grid.setStroke()
+        NSBezierPath.strokeLine(from: NSPoint(x: rect.minX, y: rect.minY), to: NSPoint(x: rect.maxX, y: rect.minY))
+        let highY = rect.minY + 10
+        let lowY = rect.maxY - 10
+        let visibleRange = viewportRange(totalSamples: session.totalSamples)
+        let path = NSBezierPath()
+        var iterator = visibleRange.lowerBound
+        let initialValue = ((session.samples[iterator] >> channel) & 1) == 1
+        path.move(to: NSPoint(x: xPosition(for: iterator, totalWidth: bounds.width), y: initialValue ? highY : lowY))
+
+        var currentValue = initialValue
+        while iterator < visibleRange.upperBound - 1 {
+            let nextIndex = iterator + 1
+            let nextValue = ((session.samples[nextIndex] >> channel) & 1) == 1
+
+            if nextValue != currentValue {
+                let transitionX = xPosition(for: nextIndex, totalWidth: bounds.width)
+                path.line(to: NSPoint(x: transitionX, y: currentValue ? highY : lowY))
+                path.line(to: NSPoint(x: transitionX, y: nextValue ? highY : lowY))
+                currentValue = nextValue
+            }
+
+            iterator = nextIndex
+        }
+
+        let endX = xPosition(for: visibleRange.upperBound - 1, totalWidth: bounds.width)
+        path.line(to: NSPoint(x: endX, y: currentValue ? highY : lowY))
+
+        palette.waveform.setStroke()
+        path.lineWidth = 2
+        path.stroke()
+    }
+
+    private func drawMarker(sample: Int, color: NSColor, label: String) {
+        let x = xPosition(for: sample, totalWidth: bounds.width)
+        color.setStroke()
+        let path = NSBezierPath()
+        path.move(to: NSPoint(x: x, y: 0))
+        path.line(to: NSPoint(x: x, y: bounds.height))
+        path.lineWidth = 1.5
+        path.stroke()
+
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedSystemFont(ofSize: 10, weight: .semibold),
+            .foregroundColor: color
+        ]
+        label.draw(at: NSPoint(x: x + 4, y: 6), withAttributes: attributes)
+    }
+
+    private func viewportRange(totalSamples: Int) -> Range<Int> {
+        let lower = min(max(viewportStartSample, 0), max(totalSamples - 1, 0))
+        let upper = min(lower + visibleSampleCount, totalSamples)
+        return lower..<max(upper, lower + 1)
+    }
+
+    private func zoom(by factor: CGFloat, anchoredAtX x: CGFloat, session: CaptureSession) {
+        let oldVisible = max(visibleSampleCount, 1)
+        let minVisible = min(32, max(session.totalSamples, 1))
+        let maxVisible = max(session.totalSamples, minVisible)
+        let newVisible = max(minVisible, min(Int(CGFloat(oldVisible) * factor), maxVisible))
+        guard newVisible != oldVisible else { return }
+
+        let anchorSample = sampleIndex(for: x, session: session)
+        let fraction = min(max(x / max(bounds.width, 1), 0), 1)
+        let newStart = anchorSample - Int(CGFloat(newVisible) * fraction)
+        applyViewport(startSample: newStart, visibleSampleCount: newVisible, pushToModel: true)
+    }
+
+    func setViewport(startSample: Int, visibleSampleCount: Int, fromModel: Bool) {
+        isApplyingModelViewport = fromModel
+        applyViewport(startSample: startSample, visibleSampleCount: visibleSampleCount, pushToModel: false)
+        isApplyingModelViewport = false
+    }
+
+    private func applyViewport(startSample: Int, visibleSampleCount: Int, pushToModel: Bool) {
+        guard let session else { return }
+
+        let minVisible = min(16, max(session.totalSamples, 1))
+        let clampedVisible = max(minVisible, min(visibleSampleCount, max(session.totalSamples, minVisible)))
+        let maxStart = max(session.totalSamples - clampedVisible, 0)
+        let clampedStart = min(max(startSample, 0), maxStart)
+
+        let changed = clampedStart != viewportStartSample || clampedVisible != self.visibleSampleCount
+        viewportStartSample = clampedStart
+        self.visibleSampleCount = clampedVisible
+
+        if changed {
+            needsDisplay = true
+        }
+
+        guard pushToModel, changed, !isApplyingModelViewport else { return }
+
+        let now = CACurrentMediaTime()
+        if now - lastViewportPushTime > 1.0 / 120.0 {
+            lastViewportPushTime = now
+            viewportChanged?(clampedStart, clampedVisible)
+        }
+    }
+
+    private func niceTickStep(for duration: Double, targetTickCount: Int) -> Double {
+        let rawStep = duration / Double(max(targetTickCount, 1))
+        let magnitude = pow(10.0, floor(log10(max(rawStep, 0.000_000_1))))
+        let normalized = rawStep / magnitude
+
+        let step: Double
+        if normalized <= 1 {
+            step = 1
+        } else if normalized <= 2 {
+            step = 2
+        } else if normalized <= 5 {
+            step = 5
+        } else {
+            step = 10
+        }
+
+        return step * magnitude
+    }
+
+    private func scrollGestureMode(for event: NSEvent) -> ScrollGestureMode {
+        if event.modifierFlags.contains(.command) {
+            return .verticalScroll
+        }
+        if abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) {
+            return .horizontalPan
+        }
+        return .zoom
+    }
+
+    private func updateScrollGestureMode(for event: NSEvent) {
+        if currentScrollGestureMode == nil {
+            currentScrollGestureMode = scrollGestureMode(for: event)
+            pendingPanSamples = 0
+            return
+        }
+
+        if event.phase == .began || event.phase == .mayBegin {
+            currentScrollGestureMode = scrollGestureMode(for: event)
+            pendingPanSamples = 0
+        }
+    }
+
+    private func resetScrollGestureModeIfNeeded(for event: NSEvent) {
+        let gestureEnded = event.phase == .ended || event.phase == .cancelled
+        let momentumEnded = event.momentumPhase == .ended || event.momentumPhase == .cancelled
+
+        if momentumEnded || (gestureEnded && event.momentumPhase == []) {
+            currentScrollGestureMode = nil
+            pendingPanSamples = 0
+        }
+    }
+
+    private func adjustedPanDelta(from delta: CGFloat, event: NSEvent) -> CGFloat {
+        event.isDirectionInvertedFromDevice ? -delta : delta
+    }
+
+    func setVerticalScrollOffset(_ offset: CGFloat, fromModel: Bool) {
+        _ = fromModel
+        verticalScrollOffset = max(offset, 0)
+        needsDisplay = true
+    }
+
+    private func applyVerticalScrollOffset(_ offset: CGFloat) {
+        guard let session else { return }
+        let contentHeight = CGFloat(session.channelCount) * WaveformSurface.laneHeight
+        let visibleHeight = max(bounds.height - WaveformSurface.rulerHeight, 1)
+        let maxOffset = max(contentHeight - visibleHeight, 0)
+        let clampedOffset = min(max(offset, 0), maxOffset)
+
+        guard clampedOffset != verticalScrollOffset else { return }
+        verticalScrollOffset = clampedOffset
+        needsDisplay = true
+        verticalScrollChanged?(clampedOffset)
+    }
+
+    private func xPosition(for sample: Int, totalWidth: CGFloat) -> CGFloat {
+        let relative = CGFloat(sample - viewportStartSample) / CGFloat(max(visibleSampleCount, 1))
+        return relative * totalWidth
+    }
+
+    private func sampleIndex(for x: CGFloat, session: CaptureSession) -> Int {
+        let fraction = min(max(x / max(bounds.width, 1), 0), 1)
+        let sample = viewportStartSample + Int(fraction * CGFloat(max(visibleSampleCount - 1, 1)))
+        return min(max(sample, 0), max(session.totalSamples - 1, 0))
+    }
+
+    private func nearestCursorIndex(to x: CGFloat, session: CaptureSession) -> Int? {
+        let threshold: CGFloat = 8
+        for (index, cursor) in session.cursorSamples.enumerated() {
+            if abs(xPosition(for: cursor, totalWidth: bounds.width) - x) <= threshold {
+                return index
+            }
+        }
+        return nil
+    }
+}
+
+private protocol WaveformPalette {
+    var background: NSColor { get }
+    var rulerBackground: NSColor { get }
+    var rulerText: NSColor { get }
+    var grid: NSColor { get }
+    var waveform: NSColor { get }
+    var trigger: NSColor { get }
+    var cursorA: NSColor { get }
+    var cursorB: NSColor { get }
+    var selection: NSColor { get }
+    var selectedLane: NSColor { get }
+}
+
+private struct StandardPalette: WaveformPalette {
+    let background = NSColor(calibratedWhite: 0.11, alpha: 1)
+    let rulerBackground = NSColor(calibratedWhite: 0.15, alpha: 1)
+    let rulerText = NSColor(calibratedWhite: 0.85, alpha: 1)
+    let grid = NSColor(calibratedWhite: 0.22, alpha: 1)
+    let waveform = NSColor.systemMint
+    let trigger = NSColor.systemOrange
+    let cursorA = NSColor.systemPink
+    let cursorB = NSColor.systemYellow
+    let selection = NSColor.systemBlue.withAlphaComponent(0.12)
+    let selectedLane = NSColor.systemBlue.withAlphaComponent(0.18)
+}
+
+private struct HighContrastPalette: WaveformPalette {
+    let background = NSColor.black
+    let rulerBackground = NSColor(calibratedWhite: 0.08, alpha: 1)
+    let rulerText = NSColor.white
+    let grid = NSColor(calibratedWhite: 0.3, alpha: 1)
+    let waveform = NSColor.white
+    let trigger = NSColor.systemRed
+    let cursorA = NSColor.systemYellow
+    let cursorB = NSColor.systemCyan
+    let selection = NSColor.white.withAlphaComponent(0.18)
+    let selectedLane = NSColor.white.withAlphaComponent(0.08)
+}
