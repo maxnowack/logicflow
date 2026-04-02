@@ -133,6 +133,9 @@ final class WaveformNSView: NSView {
         palette.background.setFill()
         bounds.fill()
 
+        palette.frameStroke.setStroke()
+        NSBezierPath(rect: bounds.insetBy(dx: 0.5, dy: 0.5)).stroke()
+
         drawRuler(in: bounds, palette: palette, session: session)
 
         for channel in 0..<session.channelCount {
@@ -348,6 +351,12 @@ final class WaveformNSView: NSView {
             NSBezierPath(rect: rect).fill()
         }
 
+        palette.laneSeparator.setStroke()
+        NSBezierPath.strokeLine(
+            from: NSPoint(x: rect.minX, y: rect.maxY - 0.5),
+            to: NSPoint(x: rect.maxX, y: rect.maxY - 0.5)
+        )
+
         palette.grid.setStroke()
         NSBezierPath.strokeLine(from: NSPoint(x: rect.minX, y: rect.minY), to: NSPoint(x: rect.maxX, y: rect.minY))
         let highY = rect.minY + 10
@@ -390,21 +399,26 @@ final class WaveformNSView: NSView {
         path.lineWidth = 1.5
         path.stroke()
 
+        color.withAlphaComponent(0.14).setFill()
+        NSBezierPath(roundedRect: NSRect(x: x - 1.5, y: 0, width: 3, height: bounds.height), xRadius: 1.5, yRadius: 1.5).fill()
+
         let attributes = markerTextAttributes(color: color)
-        label.draw(at: NSPoint(x: x + 4, y: 6), withAttributes: attributes)
+        drawMarkerBadge(label, at: NSPoint(x: x + 6, y: 6), color: color, attributes: attributes)
 
         let detailAttributes = hoverTextAttributes(color: color)
 
         if let left = detail?.left {
             let leftSize = left.size(withAttributes: detailAttributes)
-            left.draw(
-                at: NSPoint(x: x - leftSize.width - 6, y: 19),
-                withAttributes: detailAttributes
+            drawMarkerBadge(
+                left,
+                at: NSPoint(x: x - leftSize.width - 16, y: 21),
+                color: color,
+                attributes: detailAttributes
             )
         }
 
         if let right = detail?.right {
-            right.draw(at: NSPoint(x: x + 6, y: 19), withAttributes: detailAttributes)
+            drawMarkerBadge(right, at: NSPoint(x: x + 6, y: 21), color: color, attributes: detailAttributes)
         }
     }
 
@@ -666,6 +680,14 @@ final class WaveformNSView: NSView {
             .foregroundColor: color
         ]
     }
+
+    private func drawMarkerBadge(_ text: String, at origin: NSPoint, color: NSColor, attributes: [NSAttributedString.Key: Any]) {
+        let size = text.size(withAttributes: attributes)
+        let rect = NSRect(x: origin.x - 3, y: origin.y - 1, width: size.width + 8, height: 16)
+        color.withAlphaComponent(0.12).setFill()
+        NSBezierPath(roundedRect: rect, xRadius: 4, yRadius: 4).fill()
+        text.draw(at: NSPoint(x: rect.minX + 4, y: rect.minY + 2), withAttributes: attributes)
+    }
 }
 
 private protocol WaveformPalette {
@@ -673,6 +695,8 @@ private protocol WaveformPalette {
     var rulerBackground: NSColor { get }
     var rulerText: NSColor { get }
     var grid: NSColor { get }
+    var laneSeparator: NSColor { get }
+    var frameStroke: NSColor { get }
     var waveform: NSColor { get }
     var trigger: NSColor { get }
     var cursorA: NSColor { get }
@@ -682,16 +706,18 @@ private protocol WaveformPalette {
 }
 
 private struct StandardPalette: WaveformPalette {
-    let background = NSColor(calibratedWhite: 0.11, alpha: 1)
-    let rulerBackground = NSColor(calibratedWhite: 0.15, alpha: 1)
-    let rulerText = NSColor(calibratedWhite: 0.85, alpha: 1)
-    let grid = NSColor(calibratedWhite: 0.22, alpha: 1)
-    let waveform = NSColor.systemMint
-    let trigger = NSColor.systemOrange
-    let cursorA = NSColor.systemPink
-    let cursorB = NSColor.systemYellow
-    let selection = NSColor.systemBlue.withAlphaComponent(0.12)
-    let selectedLane = NSColor.systemBlue.withAlphaComponent(0.18)
+    let background = NSColor(calibratedRed: 0.112, green: 0.118, blue: 0.132, alpha: 1)
+    let rulerBackground = NSColor(calibratedRed: 0.145, green: 0.151, blue: 0.168, alpha: 1)
+    let rulerText = NSColor(calibratedWhite: 0.92, alpha: 0.96)
+    let grid = NSColor(calibratedWhite: 1, alpha: 0.08)
+    let laneSeparator = NSColor(calibratedWhite: 1, alpha: 0.06)
+    let frameStroke = NSColor(calibratedWhite: 1, alpha: 0.08)
+    let waveform = NSColor(calibratedRed: 0.494, green: 0.863, blue: 0.784, alpha: 0.92)
+    let trigger = NSColor.systemOrange.blended(withFraction: 0.2, of: .white) ?? .systemOrange
+    let cursorA = NSColor.systemPink.blended(withFraction: 0.18, of: .white) ?? .systemPink
+    let cursorB = NSColor.systemTeal.blended(withFraction: 0.12, of: .white) ?? .systemTeal
+    let selection = NSColor.selectedControlColor.withAlphaComponent(0.12)
+    let selectedLane = NSColor.selectedControlColor.withAlphaComponent(0.16)
 }
 
 private struct HighContrastPalette: WaveformPalette {
@@ -699,6 +725,8 @@ private struct HighContrastPalette: WaveformPalette {
     let rulerBackground = NSColor(calibratedWhite: 0.08, alpha: 1)
     let rulerText = NSColor.white
     let grid = NSColor(calibratedWhite: 0.3, alpha: 1)
+    let laneSeparator = NSColor(calibratedWhite: 1, alpha: 0.18)
+    let frameStroke = NSColor(calibratedWhite: 1, alpha: 0.18)
     let waveform = NSColor.white
     let trigger = NSColor.systemRed
     let cursorA = NSColor.systemYellow

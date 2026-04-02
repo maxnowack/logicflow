@@ -75,7 +75,10 @@ struct WorkspaceView: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 12)
-        .background(.regularMaterial)
+        .background(.thinMaterial)
+        .overlay(alignment: .bottom) {
+            Divider()
+        }
     }
 
     private func waveformWorkspace(session: CaptureSession) -> some View {
@@ -88,6 +91,7 @@ struct WorkspaceView: View {
             WaveformSurface(model: model, session: session)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 
     private var minimalStatusBody: String {
@@ -191,7 +195,7 @@ private struct ChannelListView: View {
                     .contentShape(Rectangle())
                     .frame(height: WaveformSurface.laneHeight)
                     .padding(.horizontal, 8)
-                    .background(index == model.selectedChannelIndex ? Color.accentColor.opacity(0.12) : Color.clear)
+                    .background(index == model.selectedChannelIndex ? Color.accentColor.opacity(0.10) : Color.clear)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                     .onTapGesture {
                         if editingChannelIndex == index {
@@ -206,7 +210,7 @@ private struct ChannelListView: View {
             .clipped()
         }
         .padding(.horizontal, 10)
-        .background(Color(nsColor: .underPageBackgroundColor))
+        .background(Color(nsColor: .controlBackgroundColor))
     }
 
     private func beginRename(index: Int, currentName: String) {
