@@ -20,6 +20,11 @@ struct WaveformSurface: NSViewRepresentable {
                 model.updateCursor(at: index, sample: sample)
             }
         }
+        view.cursorRemoveRequested = { index in
+            Task { @MainActor in
+                model.removeCursor(at: index)
+            }
+        }
         view.selectionChanged = { range in
             Task { @MainActor in
                 model.updateSelection(range: range)
@@ -70,6 +75,7 @@ final class WaveformNSView: NSView {
 
     var viewportChanged: ((Int, Int) -> Void)?
     var cursorMoved: ((Int, Int) -> Void)?
+    var cursorRemoveRequested: ((Int) -> Void)?
     var selectionChanged: ((ClosedRange<Int>?) -> Void)?
     var channelSelected: ((Int) -> Void)?
     var hoverChanged: ((Int?) -> Void)?
@@ -84,6 +90,7 @@ final class WaveformNSView: NSView {
     private var currentScrollGestureMode: ScrollGestureMode?
     private var verticalScrollOffset: CGFloat = 0
     private var viewportStartSampleFloat: CGFloat = 0
+    private var hoveredSample: Int?
 
     override var acceptsFirstResponder: Bool { true }
     override var isFlipped: Bool { true }
@@ -92,7 +99,6 @@ final class WaveformNSView: NSView {
         super.init(frame: frameRect)
         wantsLayer = true
         postsFrameChangedNotifications = true
-        window?.acceptsMouseMovedEvents = true
     }
 
     required init?(coder: NSCoder) {
@@ -109,6 +115,11 @@ final class WaveformNSView: NSView {
             userInfo: nil
         )
         addTrackingArea(area)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        window?.acceptsMouseMovedEvents = true
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -130,11 +141,23 @@ final class WaveformNSView: NSView {
         }
 
         if let trigger = session.triggerSampleIndex {
-            drawMarker(sample: trigger, color: palette.trigger, label: "TRG")
+            drawMarker(sample: trigger, color: palette.trigger, label: "TRG", detail: nil)
         }
 
+        if let hoveredSample {
+            drawMarker(
+                sample: hoveredSample,
+                color: palette.rulerText.withAlphaComponent(0.55),
+                label: "t \(humanizedTimeLabel(forSamples: hoveredSample, session: session))",
+                detail: nil
+            )
+        }
+
+        let cursorMeasurementDetails = cursorMeasurementDetails(session: session)
+
         for (index, cursor) in session.cursorSamples.enumerated() {
-            drawMarker(sample: cursor, color: index == 0 ? palette.cursorA : palette.cursorB, label: "C\(index + 1)")
+            let detail = cursorMeasurementDetails[index]
+            drawMarker(sample: cursor, color: index == 0 ? palette.cursorA : palette.cursorB, label: "C\(index + 1)", detail: detail)
         }
 
         if let selection = session.selectedRange {
@@ -181,7 +204,9 @@ final class WaveformNSView: NSView {
     override func mouseMoved(with event: NSEvent) {
         guard let session else { return }
         let point = convert(event.locationInWindow, from: nil)
-        hoverChanged?(sampleIndex(for: point.x, session: session))
+        hoveredSample = sampleIndex(for: point.x, session: session)
+        hoverChanged?(hoveredSample)
+        needsDisplay = true
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -190,6 +215,10 @@ final class WaveformNSView: NSView {
         let point = convert(event.locationInWindow, from: nil)
 
         if event.clickCount == 2 {
+            if let cursorIndex = nearestCursorIndex(to: point.x, session: session) {
+                cursorRemoveRequested?(cursorIndex)
+                return
+            }
             zoomToFitRequested?()
             return
         }
@@ -213,6 +242,16 @@ final class WaveformNSView: NSView {
         }
     }
 
+    override func rightMouseDown(with event: NSEvent) {
+        guard let session else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        if let cursorIndex = nearestCursorIndex(to: point.x, session: session) {
+            cursorRemoveRequested?(cursorIndex)
+            return
+        }
+        super.rightMouseDown(with: event)
+    }
+
     override func mouseDragged(with event: NSEvent) {
         guard let session else { return }
         let point = convert(event.locationInWindow, from: nil)
@@ -232,6 +271,13 @@ final class WaveformNSView: NSView {
         _ = event
         draggingCursorIndex = nil
         rangeSelectionAnchor = nil
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        _ = event
+        hoveredSample = nil
+        hoverChanged?(nil)
+        needsDisplay = true
     }
 
     override func keyDown(with event: NSEvent) {
@@ -278,7 +324,7 @@ final class WaveformNSView: NSView {
 
             palette.grid.setStroke()
             NSBezierPath.strokeLine(from: NSPoint(x: x, y: 0), to: NSPoint(x: x, y: rect.height))
-            let label = String(format: "%.6f s", tickTime)
+            let label = humanizedTimeLabel(for: tickTime)
             let labelX = min(max(x - 40, 4), rect.width - 84)
             label.draw(in: NSRect(x: labelX, y: 8, width: 80, height: 12), withAttributes: attributes)
             tickTime += tickSpacing
@@ -289,6 +335,13 @@ final class WaveformNSView: NSView {
         let visibleTop = WaveformSurface.rulerHeight + verticalScrollOffset
         let visibleBottom = visibleTop + bounds.height - WaveformSurface.rulerHeight
         guard rect.maxY >= visibleTop, rect.minY <= visibleBottom else { return }
+
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(rect: rect).addClip()
+
+        defer {
+            NSGraphicsContext.restoreGraphicsState()
+        }
 
         if channel == selectedChannelIndex {
             palette.selectedLane.setFill()
@@ -320,7 +373,7 @@ final class WaveformNSView: NSView {
             iterator = nextIndex
         }
 
-        let endX = xPosition(for: visibleRange.upperBound - 1, totalWidth: bounds.width)
+        let endX = xPosition(for: visibleRange.upperBound, totalWidth: bounds.width)
         path.line(to: NSPoint(x: endX, y: currentValue ? highY : lowY))
 
         palette.waveform.setStroke()
@@ -328,7 +381,7 @@ final class WaveformNSView: NSView {
         path.stroke()
     }
 
-    private func drawMarker(sample: Int, color: NSColor, label: String) {
+    private func drawMarker(sample: Int, color: NSColor, label: String, detail: (left: String?, right: String?)?) {
         let x = xPosition(for: sample, totalWidth: bounds.width)
         color.setStroke()
         let path = NSBezierPath()
@@ -337,11 +390,22 @@ final class WaveformNSView: NSView {
         path.lineWidth = 1.5
         path.stroke()
 
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedSystemFont(ofSize: 10, weight: .semibold),
-            .foregroundColor: color
-        ]
+        let attributes = markerTextAttributes(color: color)
         label.draw(at: NSPoint(x: x + 4, y: 6), withAttributes: attributes)
+
+        let detailAttributes = hoverTextAttributes(color: color)
+
+        if let left = detail?.left {
+            let leftSize = left.size(withAttributes: detailAttributes)
+            left.draw(
+                at: NSPoint(x: x - leftSize.width - 6, y: 19),
+                withAttributes: detailAttributes
+            )
+        }
+
+        if let right = detail?.right {
+            right.draw(at: NSPoint(x: x + 6, y: 19), withAttributes: detailAttributes)
+        }
     }
 
     private func drawDecoderAnnotations(_ annotations: [DecoderAnnotation], palette: WaveformPalette) {
@@ -419,7 +483,8 @@ final class WaveformNSView: NSView {
         guard pushToModel, changed, !isApplyingModelViewport else { return }
 
         let now = CACurrentMediaTime()
-        if now - lastViewportPushTime > 1.0 / 120.0 {
+        let syncInterval = currentScrollGestureMode == nil ? (1.0 / 45.0) : (1.0 / 12.0)
+        if now - lastViewportPushTime > syncInterval {
             lastViewportPushTime = now
             viewportChanged?(clampedStart, clampedVisible)
         }
@@ -472,6 +537,7 @@ final class WaveformNSView: NSView {
         let momentumEnded = event.momentumPhase == .ended || event.momentumPhase == .cancelled
 
         if momentumEnded || (gestureEnded && event.momentumPhase == []) {
+            viewportChanged?(viewportStartSample, visibleSampleCount)
             currentScrollGestureMode = nil
             pendingPanSamples = 0
         }
@@ -501,7 +567,7 @@ final class WaveformNSView: NSView {
     }
 
     private func xPosition(for sample: Int, totalWidth: CGFloat) -> CGFloat {
-        let relative = (CGFloat(sample) - viewportStartSampleFloat) / CGFloat(max(visibleSampleCount, 1))
+        let relative = (CGFloat(sample) - viewportStartSampleFloat) / CGFloat(max(visibleSampleCount - 1, 1))
         return relative * totalWidth
     }
 
@@ -523,6 +589,82 @@ final class WaveformNSView: NSView {
             }
         }
         return nil
+    }
+
+    private func cursorMeasurementDetails(session: CaptureSession) -> [Int: (left: String?, right: String?)] {
+        guard !session.cursorSamples.isEmpty else { return [:] }
+
+        var details: [Int: (left: String?, right: String?)] = [:]
+
+        for (index, cursorSample) in session.cursorSamples.enumerated() {
+            var leftDistance: Int?
+            var rightDistance: Int?
+
+            if let hoveredSample {
+                if hoveredSample < cursorSample {
+                    leftDistance = cursorSample - hoveredSample
+                } else if hoveredSample > cursorSample {
+                    rightDistance = hoveredSample - cursorSample
+                }
+            }
+
+            for (otherIndex, otherCursorSample) in session.cursorSamples.enumerated() where otherIndex != index {
+                if otherCursorSample < cursorSample {
+                    let candidate = cursorSample - otherCursorSample
+                    leftDistance = min(leftDistance ?? candidate, candidate)
+                } else if otherCursorSample > cursorSample {
+                    let candidate = otherCursorSample - cursorSample
+                    rightDistance = min(rightDistance ?? candidate, candidate)
+                }
+            }
+
+            let leftLabel = leftDistance.map { "← \(humanizedTimeLabel(forSamples: $0, session: session))" }
+            let rightLabel = rightDistance.map { "\(humanizedTimeLabel(forSamples: $0, session: session)) →" }
+            details[index] = (left: leftLabel, right: rightLabel)
+        }
+
+        return details
+    }
+
+    private func humanizedTimeLabel(forSamples sampleDistance: Int, session: CaptureSession) -> String {
+        let seconds = Double(abs(sampleDistance)) / Double(max(session.sampleRateHz, 1))
+        return humanizedTimeLabel(for: seconds)
+    }
+
+    private func humanizedTimeLabel(for seconds: Double) -> String {
+        let absolute = abs(seconds)
+
+        if absolute < 0.000_001 {
+            return String(format: "%.0f ns", seconds * 1_000_000_000)
+        }
+
+        if absolute < 0.001 {
+            return String(format: "%.1f μs", seconds * 1_000_000)
+        }
+
+        if absolute < 1 {
+            return String(format: "%.1f ms", seconds * 1_000)
+        }
+
+        if absolute < 10 {
+            return String(format: "%.3f s", seconds)
+        }
+
+        return String(format: "%.2f s", seconds)
+    }
+
+    private func markerTextAttributes(color: NSColor) -> [NSAttributedString.Key: Any] {
+        [
+            .font: NSFont.monospacedSystemFont(ofSize: 10, weight: .semibold),
+            .foregroundColor: color
+        ]
+    }
+
+    private func hoverTextAttributes(color: NSColor) -> [NSAttributedString.Key: Any] {
+        [
+            .font: NSFont.monospacedSystemFont(ofSize: 10, weight: .medium),
+            .foregroundColor: color
+        ]
     }
 }
 

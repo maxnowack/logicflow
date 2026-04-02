@@ -297,6 +297,12 @@ final class AppModel: ObservableObject {
         currentSession = session
     }
 
+    func removeCursor(at index: Int) {
+        guard var session = currentSession, session.cursorSamples.indices.contains(index) else { return }
+        session.cursorSamples.remove(at: index)
+        currentSession = session
+    }
+
     func updateCursor(at index: Int, sample: Int) {
         guard var session = currentSession, session.cursorSamples.indices.contains(index) else { return }
         session.cursorSamples[index] = max(min(sample, max(session.totalSamples - 1, 0)), 0)

@@ -227,7 +227,7 @@ private struct ChannelListView: View {
     }
 
     private func moveRenameFocus(from index: Int, direction: Int) {
-        let labels = model.currentSession?.channelLabels ?? session.channelLabels
+        var labels = model.currentSession?.channelLabels ?? session.channelLabels
         guard !labels.isEmpty else {
             cancelRename()
             return
@@ -235,6 +235,7 @@ private struct ChannelListView: View {
 
         model.renameChannel(index, to: draftChannelName)
         let nextIndex = min(max(index + direction, 0), labels.count - 1)
+        labels = model.currentSession?.channelLabels ?? labels
         editingChannelIndex = nextIndex
         draftChannelName = labels[nextIndex]
         model.setSelectedChannel(nextIndex)
@@ -267,6 +268,11 @@ private struct ChannelRenameField: NSViewRepresentable {
             nsView.stringValue = text
         }
 
+        context.coordinator.onCommit = onCommit
+        context.coordinator.onCancel = onCancel
+        context.coordinator.onTab = onTab
+        context.coordinator.onBacktab = onBacktab
+
         nsView.onCommit = onCommit
         nsView.onCancel = onCancel
         nsView.onTab = onTab
@@ -278,19 +284,46 @@ private struct ChannelRenameField: NSViewRepresentable {
     }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(text: $text)
+        Coordinator(text: $text, onCommit: onCommit, onCancel: onCancel, onTab: onTab, onBacktab: onBacktab)
     }
 
     final class Coordinator: NSObject, NSTextFieldDelegate {
         @Binding var text: String
+        var onCommit: () -> Void
+        var onCancel: () -> Void
+        var onTab: () -> Void
+        var onBacktab: () -> Void
 
-        init(text: Binding<String>) {
+        init(text: Binding<String>, onCommit: @escaping () -> Void, onCancel: @escaping () -> Void, onTab: @escaping () -> Void, onBacktab: @escaping () -> Void) {
             _text = text
+            self.onCommit = onCommit
+            self.onCancel = onCancel
+            self.onTab = onTab
+            self.onBacktab = onBacktab
         }
 
         func controlTextDidChange(_ obj: Notification) {
             guard let field = obj.object as? NSTextField else { return }
             text = field.stringValue
+        }
+
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            switch commandSelector {
+            case #selector(NSResponder.insertTab(_:)):
+                onTab()
+                return true
+            case #selector(NSResponder.insertBacktab(_:)):
+                onBacktab()
+                return true
+            case #selector(NSResponder.insertNewline(_:)):
+                onCommit()
+                return true
+            case #selector(NSResponder.cancelOperation(_:)):
+                onCancel()
+                return true
+            default:
+                return false
+            }
         }
     }
 }
@@ -306,13 +339,6 @@ private final class RenamingTextField: NSTextField {
         switch event.keyCode {
         case 36, 76:
             onCommit?()
-            return true
-        case 48:
-            if event.modifierFlags.contains(.shift) {
-                onBacktab?()
-            } else {
-                onTab?()
-            }
             return true
         case 53:
             onCancel?()
