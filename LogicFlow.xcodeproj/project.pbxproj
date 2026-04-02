@@ -6,8 +6,19 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXContainerItemProxy section */
+		A10000092F7D0001000D9987 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 008062602F7CE690000D9987 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A10000052F7D0001000D9987;
+			remoteInfo = LogicFlowAcquisitionHelper;
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
 		008062682F7CE690000D9987 /* LogicFlow.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LogicFlow.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000002F7D0001000D9987 /* LogicFlowAcquisitionHelper.xpc */ = {isa = PBXFileReference; explicitFileType = "wrapper.xpc-service"; includeInIndex = 0; path = LogicFlowAcquisitionHelper.xpc; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -16,10 +27,22 @@
 			path = LogicFlow;
 			sourceTree = "<group>";
 		};
+		A100000A2F7D0001000D9987 /* LogicFlowAcquisitionHelper */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = LogicFlowAcquisitionHelper;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		008062652F7CE690000D9987 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A10000082F7D0001000D9987 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -33,6 +56,7 @@
 			isa = PBXGroup;
 			children = (
 				0080626A2F7CE690000D9987 /* LogicFlow */,
+				A100000A2F7D0001000D9987 /* LogicFlowAcquisitionHelper */,
 				008062692F7CE690000D9987 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -41,6 +65,7 @@
 			isa = PBXGroup;
 			children = (
 				008062682F7CE690000D9987 /* LogicFlow.app */,
+				A10000002F7D0001000D9987 /* LogicFlowAcquisitionHelper.xpc */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -55,10 +80,12 @@
 				008062642F7CE690000D9987 /* Sources */,
 				008062652F7CE690000D9987 /* Frameworks */,
 				008062662F7CE690000D9987 /* Resources */,
+				A10000102F7D0001000D9987 /* Embed Acquisition Helper */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				A100000B2F7D0001000D9987 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				0080626A2F7CE690000D9987 /* LogicFlow */,
@@ -69,6 +96,28 @@
 			productName = LogicFlow;
 			productReference = 008062682F7CE690000D9987 /* LogicFlow.app */;
 			productType = "com.apple.product-type.application";
+		};
+		A10000052F7D0001000D9987 /* LogicFlowAcquisitionHelper */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A100000F2F7D0001000D9987 /* Build configuration list for PBXNativeTarget "LogicFlowAcquisitionHelper" */;
+			buildPhases = (
+				A10000072F7D0001000D9987 /* Sources */,
+				A10000082F7D0001000D9987 /* Frameworks */,
+				A10000062F7D0001000D9987 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				A100000A2F7D0001000D9987 /* LogicFlowAcquisitionHelper */,
+			);
+			name = LogicFlowAcquisitionHelper;
+			packageProductDependencies = (
+			);
+			productName = LogicFlowAcquisitionHelper;
+			productReference = A10000002F7D0001000D9987 /* LogicFlowAcquisitionHelper.xpc */;
+			productType = "com.apple.product-type.xpc-service";
 		};
 /* End PBXNativeTarget section */
 
@@ -81,6 +130,9 @@
 				LastUpgradeCheck = 2640;
 				TargetAttributes = {
 					008062672F7CE690000D9987 = {
+						CreatedOnToolsVersion = 26.4;
+					};
+					A10000052F7D0001000D9987 = {
 						CreatedOnToolsVersion = 26.4;
 					};
 				};
@@ -100,6 +152,7 @@
 			projectRoot = "";
 			targets = (
 				008062672F7CE690000D9987 /* LogicFlow */,
+				A10000052F7D0001000D9987 /* LogicFlowAcquisitionHelper */,
 			);
 		};
 /* End PBXProject section */
@@ -112,7 +165,38 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A10000062F7D0001000D9987 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		A10000102F7D0001000D9987 /* Embed Acquisition Helper */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(TARGET_BUILD_DIR)/LogicFlowAcquisitionHelper.xpc",
+			);
+			name = "Embed Acquisition Helper";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(WRAPPER_NAME)/Contents/XPCServices/LogicFlowAcquisitionHelper.xpc",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -e\nmkdir -p \"$TARGET_BUILD_DIR/$WRAPPER_NAME/Contents/XPCServices\"\nrm -rf \"$TARGET_BUILD_DIR/$WRAPPER_NAME/Contents/XPCServices/LogicFlowAcquisitionHelper.xpc\"\ncp -R \"$TARGET_BUILD_DIR/LogicFlowAcquisitionHelper.xpc\" \"$TARGET_BUILD_DIR/$WRAPPER_NAME/Contents/XPCServices/LogicFlowAcquisitionHelper.xpc\"\n/usr/bin/codesign --force --sign \"$EXPANDED_CODE_SIGN_IDENTITY\" --preserve-metadata=identifier,entitlements,flags --timestamp=none \"$TARGET_BUILD_DIR/$WRAPPER_NAME/Contents/XPCServices/LogicFlowAcquisitionHelper.xpc\"\n";
+			showEnvVarsInLog = 0;
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		008062642F7CE690000D9987 /* Sources */ = {
@@ -122,7 +206,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A10000072F7D0001000D9987 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		A100000B2F7D0001000D9987 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A10000052F7D0001000D9987 /* LogicFlowAcquisitionHelper */;
+			targetProxy = A10000092F7D0001000D9987 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		008062712F7CE692000D9987 /* Debug */ = {
@@ -257,6 +356,7 @@
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				ENABLE_USER_SELECTED_FILES = readonly;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
@@ -289,6 +389,7 @@
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				ENABLE_USER_SELECTED_FILES = readonly;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
@@ -305,6 +406,68 @@
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		A100000D2F7D0001000D9987 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 95ZC649QPM;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = LogicFlowAcquisitionHelper/LogicFlowAcquisitionHelper-Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "LogicFlow Acquisition Helper";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 26.4;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = de.unsou.LogicFlow.AcquisitionHelper;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				XCODE_FILE_SYSTEM_SYNCHRONIZED_BUILD_FILE_EXCEPTIONS = (
+					LogicFlowAcquisitionHelper/LogicFlowAcquisitionHelper-Info.plist,
+				);
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_OBJC_BRIDGING_HEADER = LogicFlowAcquisitionHelper/LogicFlowAcquisitionHelper-Bridging-Header.h;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		A100000E2F7D0001000D9987 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 95ZC649QPM;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = LogicFlowAcquisitionHelper/LogicFlowAcquisitionHelper-Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "LogicFlow Acquisition Helper";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 26.4;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = de.unsou.LogicFlow.AcquisitionHelper;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				XCODE_FILE_SYSTEM_SYNCHRONIZED_BUILD_FILE_EXCEPTIONS = (
+					LogicFlowAcquisitionHelper/LogicFlowAcquisitionHelper-Info.plist,
+				);
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_OBJC_BRIDGING_HEADER = LogicFlowAcquisitionHelper/LogicFlowAcquisitionHelper-Bridging-Header.h;
 				SWIFT_VERSION = 5.0;
 			};
 			name = Release;
@@ -326,6 +489,15 @@
 			buildConfigurations = (
 				008062742F7CE692000D9987 /* Debug */,
 				008062752F7CE692000D9987 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A100000F2F7D0001000D9987 /* Build configuration list for PBXNativeTarget "LogicFlowAcquisitionHelper" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A100000D2F7D0001000D9987 /* Debug */,
+				A100000E2F7D0001000D9987 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

@@ -1,0 +1,221 @@
+import Foundation
+
+@MainActor
+final class XPCAcquisitionService: AcquisitionServing {
+    let protocolVersion = 1
+
+    private let connection: NSXPCConnection
+
+    init(serviceName: String = AcquisitionXPC.serviceName) {
+        connection = NSXPCConnection(serviceName: serviceName)
+        connection.remoteObjectInterface = NSXPCInterface(with: AcquisitionXPCProtocol.self)
+        connection.resume()
+    }
+
+    deinit {
+        connection.invalidate()
+    }
+
+    func getAppDiagnostics() async -> HelperDiagnostics {
+        do {
+            let status: HelperBridgeStatus = try await request { proxy, reply in
+                proxy.getBridgeStatus(reply: reply)
+            }
+
+            return HelperDiagnostics(
+                protocolVersion: protocolVersion,
+                backendName: status.backendDescription,
+                firmwareSearchPaths: ["Bundled helper-managed firmware assets"],
+                buildDescription: "XPC helper v\(status.helperVersion), sigrok=\(status.sigrokAvailable), sigrokdecode=\(status.sigrokdecodeAvailable)"
+            )
+        } catch {
+            return HelperDiagnostics(
+                protocolVersion: protocolVersion,
+                backendName: "XPC helper unavailable",
+                firmwareSearchPaths: [],
+                buildDescription: String(describing: error)
+            )
+        }
+    }
+
+    func scanDevices() async throws -> [DeviceSummary] {
+        try await request { proxy, reply in
+            proxy.scanDevices(reply: reply)
+        }
+    }
+
+    func connect(deviceID: String) async throws -> DeviceSummary {
+        try await request { proxy, reply in
+            proxy.connect(deviceID: deviceID, reply: reply)
+        }
+    }
+
+    func prepareDevice(deviceID: String) async throws -> AsyncThrowingStream<DevicePreparationEvent, Error> {
+        let events: [DevicePreparationEvent] = try await request { proxy, reply in
+            proxy.prepareDevice(deviceID: deviceID, reply: reply)
+        }
+
+        return AsyncThrowingStream { continuation in
+            for event in events {
+                continuation.yield(event)
+            }
+            continuation.finish()
+        }
+    }
+
+    func disconnect(deviceID: String) async {
+        guard let proxy = remoteProxy else { return }
+        await withCheckedContinuation { continuation in
+            proxy.disconnect(deviceID: deviceID) { _ in
+                continuation.resume()
+            }
+        }
+    }
+
+    func startCapture(config: CaptureConfiguration) async throws -> CaptureSessionSummary {
+        let data = try XPCPayloadCodec.encode(config)
+        return try await request { proxy, reply in
+            proxy.startCapture(configData: data, reply: reply)
+        }
+    }
+
+    func subscribeToCaptureStream(sessionID: UUID) async throws -> AsyncThrowingStream<CaptureEvent, Error> {
+        let sessionIDString = sessionID.uuidString
+        return AsyncThrowingStream { continuation in
+            Task {
+                do {
+                    while !Task.isCancelled {
+                        let response: CaptureEventPollResponse = try await self.request { proxy, reply in
+                            proxy.pollCaptureEvents(sessionID: sessionIDString, reply: reply)
+                        }
+
+                        for event in response.events {
+                            continuation.yield(event)
+                        }
+
+                        if response.isTerminal {
+                            if let error = response.terminalError {
+                                continuation.finish(throwing: error)
+                            } else {
+                                continuation.finish()
+                            }
+                            return
+                        }
+
+                        try await Task.sleep(for: .milliseconds(60))
+                    }
+
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+        }
+    }
+
+    func stopCapture(sessionID: UUID) async throws {
+        guard let proxy = remoteProxy else { throw unavailableError() }
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            proxy.stopCapture(sessionID: sessionID.uuidString) { error in
+                if let error {
+                    continuation.resume(throwing: error)
+                } else {
+                    continuation.resume()
+                }
+            }
+        }
+    }
+
+    func cancelCapture(sessionID: UUID) async {
+        guard let proxy = remoteProxy else { return }
+        await withCheckedContinuation { continuation in
+            proxy.cancelCapture(sessionID: sessionID.uuidString) { _ in
+                continuation.resume()
+            }
+        }
+    }
+
+    func listAvailableDecoders() async -> [DecoderDescriptor] {
+        do {
+            return try await request { proxy, reply in
+                proxy.listAvailableDecoders(reply: reply)
+            }
+        } catch {
+            return []
+        }
+    }
+
+    func runDecoder(sessionID: UUID, decoderConfig: DecoderConfiguration) async throws -> [DecoderAnnotation] {
+        let data = try XPCPayloadCodec.encode(decoderConfig)
+        return try await request { proxy, reply in
+            proxy.runDecoder(sessionID: sessionID.uuidString, configData: data, reply: reply)
+        }
+    }
+
+    func exportCapture(session: CaptureSession, exportConfig: ExportConfiguration, destinationURL: URL) async throws -> ExportResult {
+        let sessionData = try XPCPayloadCodec.encode(session)
+        let exportData = try XPCPayloadCodec.encode(exportConfig)
+        return try await request { proxy, reply in
+            proxy.exportCapture(sessionData: sessionData, exportConfigData: exportData, destinationPath: destinationURL.path, reply: reply)
+        }
+    }
+
+    func loadDemoCapture() async throws -> CaptureSession {
+        try await request { proxy, reply in
+            proxy.loadDemoCapture(reply: reply)
+        }
+    }
+
+    func setScenario(_ scenario: MockDeviceScenario) async {
+        _ = scenario
+    }
+
+    private var remoteProxy: AcquisitionXPCProtocol? {
+        connection.remoteObjectProxyWithErrorHandler { _ in } as? AcquisitionXPCProtocol
+    }
+
+    private func request<T: Decodable>(
+        _ body: @escaping (AcquisitionXPCProtocol, @escaping (Data?, NSError?) -> Void) -> Void
+    ) async throws -> T {
+        guard let proxy = remoteProxy else {
+            throw unavailableError()
+        }
+
+        return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<T, Error>) in
+            body(proxy) { data, error in
+                if let error {
+                    continuation.resume(throwing: error)
+                    return
+                }
+
+                guard let data else {
+                    continuation.resume(throwing: self.unavailableError())
+                    return
+                }
+
+                do {
+                    continuation.resume(returning: try XPCPayloadCodec.decode(T.self, from: data))
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    private func unavailableError() -> UserPresentableError {
+        UserPresentableError(
+            title: "Acquisition helper unavailable",
+            body: "The bundled helper could not be reached. LogicFlow can still use its mock backend while the helper target is being finished.",
+            primaryAction: "Use Mock Backend",
+            secondaryAction: "Show Details",
+            diagnostics: "NSXPCConnection remote proxy unavailable"
+        )
+    }
+}
+
+private struct HelperBridgeStatus: Codable {
+    let helperVersion: Int
+    let sigrokAvailable: Bool
+    let sigrokdecodeAvailable: Bool
+    let backendDescription: String
+}

@@ -104,7 +104,7 @@ struct CaptureSessionSummary: Identifiable, Codable, Equatable, Sendable {
     let configuration: CaptureConfiguration
 }
 
-struct LogicChunk: Equatable, Sendable {
+struct LogicChunk: Codable, Equatable, Sendable {
     let startSampleIndex: Int
     let sampleCount: Int
     let unitSize: Int
@@ -308,19 +308,127 @@ enum MockDeviceScenario: String, CaseIterable, Codable, Identifiable, Sendable {
     }
 }
 
-enum DevicePreparationEvent: Equatable, Sendable {
+enum DevicePreparationEvent: Equatable, Codable, Sendable {
     case devicePreparing(message: String)
     case firmwareUploadProgress(Double)
     case waitingForReenumeration
     case deviceReady(DeviceSummary)
+
+    private enum CodingKeys: String, CodingKey {
+        case kind
+        case message
+        case progress
+        case device
+    }
+
+    private enum Kind: String, Codable {
+        case devicePreparing
+        case firmwareUploadProgress
+        case waitingForReenumeration
+        case deviceReady
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(Kind.self, forKey: .kind) {
+        case .devicePreparing:
+            self = .devicePreparing(message: try container.decode(String.self, forKey: .message))
+        case .firmwareUploadProgress:
+            self = .firmwareUploadProgress(try container.decode(Double.self, forKey: .progress))
+        case .waitingForReenumeration:
+            self = .waitingForReenumeration
+        case .deviceReady:
+            self = .deviceReady(try container.decode(DeviceSummary.self, forKey: .device))
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .devicePreparing(let message):
+            try container.encode(Kind.devicePreparing, forKey: .kind)
+            try container.encode(message, forKey: .message)
+        case .firmwareUploadProgress(let progress):
+            try container.encode(Kind.firmwareUploadProgress, forKey: .kind)
+            try container.encode(progress, forKey: .progress)
+        case .waitingForReenumeration:
+            try container.encode(Kind.waitingForReenumeration, forKey: .kind)
+        case .deviceReady(let device):
+            try container.encode(Kind.deviceReady, forKey: .kind)
+            try container.encode(device, forKey: .device)
+        }
+    }
 }
 
-enum CaptureEvent: Equatable, Sendable {
+enum CaptureEvent: Equatable, Codable, Sendable {
     case header(channelCount: Int, sampleRateHz: Int)
     case progress(Double)
     case logicChunk(LogicChunk)
     case triggerObserved(sampleIndex: Int)
     case captureEnded
+
+    private enum CodingKeys: String, CodingKey {
+        case kind
+        case channelCount
+        case sampleRateHz
+        case progress
+        case chunk
+        case sampleIndex
+    }
+
+    private enum Kind: String, Codable {
+        case header
+        case progress
+        case logicChunk
+        case triggerObserved
+        case captureEnded
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(Kind.self, forKey: .kind) {
+        case .header:
+            self = .header(
+                channelCount: try container.decode(Int.self, forKey: .channelCount),
+                sampleRateHz: try container.decode(Int.self, forKey: .sampleRateHz)
+            )
+        case .progress:
+            self = .progress(try container.decode(Double.self, forKey: .progress))
+        case .logicChunk:
+            self = .logicChunk(try container.decode(LogicChunk.self, forKey: .chunk))
+        case .triggerObserved:
+            self = .triggerObserved(sampleIndex: try container.decode(Int.self, forKey: .sampleIndex))
+        case .captureEnded:
+            self = .captureEnded
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .header(let channelCount, let sampleRateHz):
+            try container.encode(Kind.header, forKey: .kind)
+            try container.encode(channelCount, forKey: .channelCount)
+            try container.encode(sampleRateHz, forKey: .sampleRateHz)
+        case .progress(let progress):
+            try container.encode(Kind.progress, forKey: .kind)
+            try container.encode(progress, forKey: .progress)
+        case .logicChunk(let chunk):
+            try container.encode(Kind.logicChunk, forKey: .kind)
+            try container.encode(chunk, forKey: .chunk)
+        case .triggerObserved(let sampleIndex):
+            try container.encode(Kind.triggerObserved, forKey: .kind)
+            try container.encode(sampleIndex, forKey: .sampleIndex)
+        case .captureEnded:
+            try container.encode(Kind.captureEnded, forKey: .kind)
+        }
+    }
+}
+
+struct CaptureEventPollResponse: Codable, Equatable, Sendable {
+    let events: [CaptureEvent]
+    let isTerminal: Bool
+    let terminalError: UserPresentableError?
 }
 
 struct AppStatusPresentation: Equatable, Sendable {

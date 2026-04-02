@@ -17,7 +17,8 @@ let package = Package(
                 "Views",
                 "LogicFlowApp.swift",
                 "Assets.xcassets",
-                "Resources"
+                "Resources",
+                "Services/XPC"
             ],
             sources: [
                 "Models",

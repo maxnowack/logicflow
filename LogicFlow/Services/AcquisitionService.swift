@@ -334,6 +334,135 @@ actor MockAcquisitionService: AcquisitionServing {
 
 enum AcquisitionServiceFactory {
     static func live() -> AcquisitionServing {
-        MockAcquisitionService(initialScenario: .needsFirmware)
+        #if canImport(XPC) && canImport(AppKit) && !SWIFT_PACKAGE
+        return CompositeAcquisitionService(
+            primary: XPCAcquisitionService(),
+            fallback: MockAcquisitionService(initialScenario: .needsFirmware)
+        )
+        #else
+        return MockAcquisitionService(initialScenario: .needsFirmware)
+        #endif
+    }
+}
+
+final actor CompositeAcquisitionService: AcquisitionServing {
+    nonisolated let protocolVersion = 1
+
+    private let primary: AcquisitionServing
+    private let fallback: AcquisitionServing
+    private var fallbackSessionMap: [UUID: UUID] = [:]
+
+    init(primary: AcquisitionServing, fallback: AcquisitionServing) {
+        self.primary = primary
+        self.fallback = fallback
+    }
+
+    func getAppDiagnostics() async -> HelperDiagnostics {
+        let primaryDiagnostics = await primary.getAppDiagnostics()
+        if primaryDiagnostics.backendName == "XPC helper unavailable" {
+            return await fallback.getAppDiagnostics()
+        }
+        return primaryDiagnostics
+    }
+
+    func scanDevices() async throws -> [DeviceSummary] {
+        do {
+            return try await primary.scanDevices()
+        } catch {
+            return try await fallback.scanDevices()
+        }
+    }
+
+    func connect(deviceID: String) async throws -> DeviceSummary {
+        do {
+            return try await primary.connect(deviceID: deviceID)
+        } catch {
+            return try await fallback.connect(deviceID: deviceID)
+        }
+    }
+
+    func prepareDevice(deviceID: String) async throws -> AsyncThrowingStream<DevicePreparationEvent, Error> {
+        do {
+            return try await primary.prepareDevice(deviceID: deviceID)
+        } catch {
+            return try await fallback.prepareDevice(deviceID: deviceID)
+        }
+    }
+
+    func disconnect(deviceID: String) async {
+        await primary.disconnect(deviceID: deviceID)
+        await fallback.disconnect(deviceID: deviceID)
+    }
+
+    func startCapture(config: CaptureConfiguration) async throws -> CaptureSessionSummary {
+        do {
+            let primarySummary = try await primary.startCapture(config: config)
+
+            // The XPC helper can already validate and start real-device setup,
+            // but live packet streaming still falls back to the mock service.
+            let fallbackSummary = try await fallback.startCapture(config: config)
+            fallbackSessionMap[primarySummary.id] = fallbackSummary.id
+            return primarySummary
+        } catch {
+            return try await fallback.startCapture(config: config)
+        }
+    }
+
+    func subscribeToCaptureStream(sessionID: UUID) async throws -> AsyncThrowingStream<CaptureEvent, Error> {
+        do {
+            return try await primary.subscribeToCaptureStream(sessionID: sessionID)
+        } catch {
+            let fallbackSessionID = fallbackSessionMap[sessionID] ?? sessionID
+            return try await fallback.subscribeToCaptureStream(sessionID: fallbackSessionID)
+        }
+    }
+
+    func stopCapture(sessionID: UUID) async throws {
+        do {
+            try await primary.stopCapture(sessionID: sessionID)
+        } catch {
+            let fallbackSessionID = fallbackSessionMap[sessionID] ?? sessionID
+            try await fallback.stopCapture(sessionID: fallbackSessionID)
+        }
+    }
+
+    func cancelCapture(sessionID: UUID) async {
+        await primary.cancelCapture(sessionID: sessionID)
+        let fallbackSessionID = fallbackSessionMap.removeValue(forKey: sessionID) ?? sessionID
+        await fallback.cancelCapture(sessionID: fallbackSessionID)
+    }
+
+    func listAvailableDecoders() async -> [DecoderDescriptor] {
+        let decoders = await primary.listAvailableDecoders()
+        return decoders.isEmpty ? await fallback.listAvailableDecoders() : decoders
+    }
+
+    func runDecoder(sessionID: UUID, decoderConfig: DecoderConfiguration) async throws -> [DecoderAnnotation] {
+        do {
+            return try await primary.runDecoder(sessionID: sessionID, decoderConfig: decoderConfig)
+        } catch {
+            return try await fallback.runDecoder(sessionID: sessionID, decoderConfig: decoderConfig)
+        }
+    }
+
+    func exportCapture(session: CaptureSession, exportConfig: ExportConfiguration, destinationURL: URL) async throws -> ExportResult {
+        do {
+            return try await primary.exportCapture(session: session, exportConfig: exportConfig, destinationURL: destinationURL)
+        } catch {
+            return try await fallback.exportCapture(session: session, exportConfig: exportConfig, destinationURL: destinationURL)
+        }
+    }
+
+    func loadDemoCapture() async throws -> CaptureSession {
+        do {
+            return try await primary.loadDemoCapture()
+        } catch {
+            return try await fallback.loadDemoCapture()
+        }
+    }
+
+    func setScenario(_ scenario: MockDeviceScenario) async {
+        await primary.setScenario(scenario)
+        await fallback.setScenario(scenario)
     }
 }
