@@ -97,7 +97,7 @@ struct WorkspaceView: View {
     private var minimalStatusBody: String {
         switch model.appState {
         case .idleNoDevice:
-            return "Connect analyzer or open demo"
+            return model.isDemoModeEnabled ? "Connect analyzer or open demo" : "Connect analyzer"
         case .ready:
             return "Ready"
         case .capturing:
@@ -126,16 +126,18 @@ private struct EmptyWorkspaceView: View {
             Text("Connect your analyzer to begin")
                 .font(.title3.weight(.semibold))
 
-            Text("Open the demo capture or connect a supported analyzer.")
+            Text(model.isDemoModeEnabled ? "Open the demo capture or connect a supported analyzer." : "Connect a supported analyzer or open a previously saved session.")
                 .font(.body)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 420)
 
             HStack {
-                Button("Open Demo Capture") {
-                    Task {
-                        await model.loadDemoCapture()
+                if model.isDemoModeEnabled {
+                    Button("Open Demo Capture") {
+                        Task {
+                            await model.loadDemoCapture()
+                        }
                     }
                 }
 

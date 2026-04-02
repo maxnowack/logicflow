@@ -40,6 +40,10 @@ final class AppModel: ObservableObject {
         AppModel(service: AcquisitionServiceFactory.live(), documentStore: SessionDocumentStore())
     }
 
+    var isDemoModeEnabled: Bool {
+        BuildFlags.demoModeEnabled
+    }
+
     var statusPresentation: AppStatusPresentation {
         appState.presentation
     }
@@ -57,7 +61,9 @@ final class AppModel: ObservableObject {
         helperDiagnostics = await service.getAppDiagnostics()
         availableDecoders = await service.listAvailableDecoders()
         selectedDecoderID = availableDecoders.first?.id
-        await service.setScenario(selectedScenario)
+        if BuildFlags.demoModeEnabled {
+            await service.setScenario(selectedScenario)
+        }
         await refreshDevices()
     }
 
@@ -184,6 +190,17 @@ final class AppModel: ObservableObject {
     }
 
     func loadDemoCapture() async {
+        guard BuildFlags.demoModeEnabled else {
+            handle(error: UserPresentableError(
+                title: "Demo mode unavailable",
+                body: "This build of LogicFlow is configured for real hardware use only.",
+                primaryAction: "Reconnect",
+                secondaryAction: "Show Details",
+                diagnostics: "loadDemoCapture() called while LOGICFLOW_DEMO_MODE is disabled"
+            ), fatal: false)
+            return
+        }
+
         do {
             currentSession = try await service.loadDemoCapture()
             currentSession?.source = .demo
@@ -265,6 +282,7 @@ final class AppModel: ObservableObject {
     }
 
     func setScenario(_ scenario: MockDeviceScenario) async {
+        guard BuildFlags.demoModeEnabled else { return }
         selectedScenario = scenario
         await service.setScenario(scenario)
         log(category: "mock", message: "Switched scenario to \(scenario.title)")

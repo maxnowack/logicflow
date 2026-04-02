@@ -335,10 +335,14 @@ actor MockAcquisitionService: AcquisitionServing {
 enum AcquisitionServiceFactory {
     static func live() -> AcquisitionServing {
         #if canImport(XPC) && canImport(AppKit) && !SWIFT_PACKAGE
-        return CompositeAcquisitionService(
-            primary: XPCAcquisitionService(),
-            fallback: MockAcquisitionService(initialScenario: .needsFirmware)
-        )
+        if BuildFlags.demoModeEnabled {
+            return CompositeAcquisitionService(
+                primary: XPCAcquisitionService(),
+                fallback: MockAcquisitionService(initialScenario: .needsFirmware)
+            )
+        }
+
+        return XPCAcquisitionService()
         #else
         return MockAcquisitionService(initialScenario: .needsFirmware)
         #endif

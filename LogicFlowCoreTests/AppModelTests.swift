@@ -21,6 +21,7 @@ final class AppModelTests: XCTestCase {
         let service = MockAcquisitionService(initialScenario: .noDevice)
         let model = await MainActor.run { AppModel(service: service, documentStore: SessionDocumentStore()) }
 
+        #if LOGICFLOW_DEMO_MODE
         await model.loadDemoCapture()
 
         let state = await MainActor.run { model.appState }
@@ -28,6 +29,9 @@ final class AppModelTests: XCTestCase {
 
         XCTAssertEqual(state, .captureComplete)
         XCTAssertGreaterThan(sampleCount, 0)
+        #else
+        throw XCTSkip("Demo-mode-only test")
+        #endif
     }
 
     func testDisconnectDuringCaptureEndsInRecoverableErrorWithPartialSamples() async throws {
@@ -84,6 +88,7 @@ final class AppModelTests: XCTestCase {
         let model = await MainActor.run { AppModel(service: service, documentStore: SessionDocumentStore()) }
 
         await model.handleLaunch()
+        #if LOGICFLOW_DEMO_MODE
         await model.loadDemoCapture()
         await MainActor.run {
             model.renameChannel(0, to: "SCL")
@@ -96,6 +101,9 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(config?.decoderID, "i2c")
         XCTAssertEqual(config?.channelMap[.scl], 0)
         XCTAssertEqual(config?.channelMap[.sda], 1)
+        #else
+        throw XCTSkip("Demo-mode-only test")
+        #endif
     }
 
     func testRunningDecoderAddsAnnotationsToSession() async throws {

@@ -205,8 +205,8 @@ final class XPCAcquisitionService: AcquisitionServing {
     private func unavailableError() -> UserPresentableError {
         UserPresentableError(
             title: "Acquisition helper unavailable",
-            body: "The bundled helper could not be reached. LogicFlow can still use its mock backend while the helper target is being finished.",
-            primaryAction: "Use Mock Backend",
+            body: "The bundled helper could not be reached. Check the embedded XPC service and reconnect the analyzer.",
+            primaryAction: "Reconnect",
             secondaryAction: "Show Details",
             diagnostics: "NSXPCConnection remote proxy unavailable"
         )

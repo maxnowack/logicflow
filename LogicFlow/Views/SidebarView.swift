@@ -20,9 +20,11 @@ struct SidebarView: View {
                     Text("Quick actions")
                         .font(.headline)
 
-                    Button("Open Demo Capture") {
-                        Task {
-                            await model.loadDemoCapture()
+                    if model.isDemoModeEnabled {
+                        Button("Open Demo Capture") {
+                            Task {
+                                await model.loadDemoCapture()
+                            }
                         }
                     }
 
@@ -55,22 +57,24 @@ struct SidebarView: View {
                     }
                 }
 
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Scenario")
-                        .font(.headline)
-                    Picker("Scenario", selection: Binding(
-                    get: { model.selectedScenario },
-                    set: { scenario in
-                        Task {
-                            await model.setScenario(scenario)
+                if model.isDemoModeEnabled {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Scenario")
+                            .font(.headline)
+                        Picker("Scenario", selection: Binding(
+                        get: { model.selectedScenario },
+                        set: { scenario in
+                            Task {
+                                await model.setScenario(scenario)
+                            }
                         }
-                    }
-                    )) {
-                        ForEach(MockDeviceScenario.allCases) { scenario in
-                            Text(scenario.title).tag(scenario)
+                        )) {
+                            ForEach(MockDeviceScenario.allCases) { scenario in
+                                Text(scenario.title).tag(scenario)
+                            }
                         }
+                        .pickerStyle(.menu)
                     }
-                    .pickerStyle(.menu)
                 }
 
                 if !model.availableDecoders.isEmpty {

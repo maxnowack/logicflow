@@ -23,6 +23,7 @@ let package = Package(
             sources: [
                 "Models",
                 "Services",
+                "Support",
                 "ViewModels"
             ]
         ),

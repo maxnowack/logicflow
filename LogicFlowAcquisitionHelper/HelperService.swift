@@ -39,7 +39,7 @@ final class HelperService: NSObject, AcquisitionXPCProtocol {
 
         scannedBridgeDevices = Dictionary(uniqueKeysWithValues: devices.map { ($0.id, $0) })
 
-        let result = devices.isEmpty ? engine.scanDevices() : devices
+        let result = devices.isEmpty ? (BuildFlags.demoModeEnabled ? engine.scanDevices() : []) : devices
         reply(try? XPCPayloadCodec.encode(result), nil)
     }
 
@@ -47,6 +47,11 @@ final class HelperService: NSObject, AcquisitionXPCProtocol {
         if let device = scannedBridgeDevices[deviceID] {
             connectedRealDeviceID = deviceID
             reply(try? XPCPayloadCodec.encode(device), nil)
+            return
+        }
+
+        guard BuildFlags.demoModeEnabled else {
+            reply(nil, NSError(domain: "LogicFlowAcquisitionHelper", code: 11, userInfo: [NSLocalizedDescriptionKey: "Selected analyzer is unavailable"]))
             return
         }
 
@@ -58,6 +63,10 @@ final class HelperService: NSObject, AcquisitionXPCProtocol {
     }
 
     func prepareDevice(deviceID: String, reply: @escaping (Data?, NSError?) -> Void) {
+        guard BuildFlags.demoModeEnabled else {
+            reply(nil, NSError(domain: "LogicFlowAcquisitionHelper", code: 12, userInfo: [NSLocalizedDescriptionKey: "Device preparation is unavailable without a real connected analyzer"]))
+            return
+        }
         _ = deviceID
         reply(try? XPCPayloadCodec.encode(engine.prepareDevice()), nil)
     }
@@ -92,6 +101,10 @@ final class HelperService: NSObject, AcquisitionXPCProtocol {
                 realCapturePlans[summary.id] = RealHardwareCapturePlan(device: device, configuration: config)
                 reply(try XPCPayloadCodec.encode(summary), nil)
                 return
+            }
+
+            guard BuildFlags.demoModeEnabled else {
+                throw NSError(domain: "LogicFlowAcquisitionHelper", code: 13, userInfo: [NSLocalizedDescriptionKey: "No real analyzer is connected for capture"])
             }
 
             let summary = engine.startCapture(config: config)
@@ -205,6 +218,10 @@ final class HelperService: NSObject, AcquisitionXPCProtocol {
     }
 
     func loadDemoCapture(reply: @escaping (Data?, NSError?) -> Void) {
+        guard BuildFlags.demoModeEnabled else {
+            reply(nil, NSError(domain: "LogicFlowAcquisitionHelper", code: 14, userInfo: [NSLocalizedDescriptionKey: "Demo mode is disabled in this build"]))
+            return
+        }
         reply(try? XPCPayloadCodec.encode(engine.demoCapture()), nil)
     }
 

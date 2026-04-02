@@ -472,7 +472,10 @@ extension LogicFlowAppState {
         case .launching:
             return AppStatusPresentation(title: "Launching LogicFlow", body: "Preparing the analyzer workspace and helper connection.", primaryActionTitle: nil)
         case .idleNoDevice:
-            return AppStatusPresentation(title: "Connect your analyzer to begin", body: "Plug in a supported FX2 logic analyzer or open the built-in demo capture.", primaryActionTitle: "Open Demo")
+            if BuildFlags.demoModeEnabled {
+                return AppStatusPresentation(title: "Connect your analyzer to begin", body: "Plug in a supported FX2 logic analyzer or open the built-in demo capture.", primaryActionTitle: "Open Demo")
+            }
+            return AppStatusPresentation(title: "Connect your analyzer to begin", body: "Plug in a supported FX2 logic analyzer to start capturing.", primaryActionTitle: "Reconnect")
         case .detectingDevice:
             return AppStatusPresentation(title: "Looking for analyzer", body: "Scanning for a supported FX2LAFW-compatible device.", primaryActionTitle: nil)
         case .deviceFoundCheckingMode:
