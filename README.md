@@ -8,9 +8,11 @@
 
 Capture, inspect, measure and decode digital signals from low-cost FX2 / fx2lafw USB logic analyzers in a real Mac app.
 
+**[Download LogicFlow for macOS](https://github.com/maxnowack/logicflow/releases/latest)** · macOS 26.4+ · Apple Silicon
+
 [![License: GPL v3+](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE) ![macOS 26.4+](https://img.shields.io/badge/macOS-26.4%2B-black?logo=apple) ![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-native-black) ![Swift](https://img.shields.io/badge/Swift-SwiftUI%20%2B%20AppKit-F05138?logo=swift&logoColor=white) ![Status: early development](https://img.shields.io/badge/status-early%20development-orange)
 
-[Features](#what-logicflow-does) · [Why not PulseView?](#why-a-sigrok-alternative-for-macos) · [Hardware](#supported-hardware) · [Getting started](#getting-started) · [FAQ](#faq) · [Contributing](#contributing)
+[Install](#install) · [Features](#what-logicflow-does) · [Why not PulseView?](#why-a-sigrok-alternative-for-macos) · [Hardware](#supported-hardware) · [FAQ](#faq) · [Contributing](#contributing)
 
 <br>
 
@@ -19,6 +21,33 @@ Capture, inspect, measure and decode digital signals from low-cost FX2 / fx2lafw
 </div>
 
 <br>
+
+## Install
+
+1. **Download** `LogicFlow-<version>.dmg` from the [latest release](https://github.com/maxnowack/logicflow/releases/latest), open it and drag LogicFlow to Applications.
+2. **Connect** your analyzer and wait for **Ready to capture**.
+3. **Capture:** set rate and duration, then press **Capture** (⌘K).
+
+Nothing else to install: the app is signed and notarized, and libsigrok, the protocol decoders and the analyzer firmware are inside. It updates itself (LogicFlow ▸ Check for Updates…).
+
+<details>
+<summary>Install with Homebrew instead</summary>
+
+Homebrew asks you once to trust a tap outside its own repositories:
+
+```bash
+brew trust maxnowack/tap
+```
+
+```bash
+brew install --cask maxnowack/tap/logicflow
+```
+
+</details>
+
+Requires macOS 26.4 or later on an Apple Silicon Mac (Intel is not tested) and an fx2lafw-compatible USB logic analyzer ([supported hardware](#supported-hardware)). To build it yourself, or to try it without hardware, see [For developers](#for-developers).
+
+## About LogicFlow
 
 **LogicFlow is a native macOS alternative to sigrok's PulseView for affordable USB logic analyzers.** It uses the same proven [libsigrok](https://sigrok.org/wiki/Libsigrok) driver under the hood, but wraps it in a real Mac app instead of a cross-platform Qt interface: no Homebrew builds of PulseView, no XQuartz, no sigrok-cli command lines.
 
@@ -75,48 +104,6 @@ LogicFlow is optimized for **one device family** instead of a generic instrument
 | Typical boards | WeAct Logic Analyzer V1 and other 24 MHz / 8 ch "USB logic analyzer" boards |
 
 Device access is handled by [libsigrok](https://sigrok.org/wiki/Libsigrok), the open-source library behind sigrok and PulseView. It runs in a separate background helper, so a USB problem can never freeze or crash the app.
-
-## Requirements
-
-- macOS 26.4 or later
-- Apple Silicon Mac (Intel is not tested)
-- An fx2lafw-compatible USB logic analyzer, or no hardware at all to try the **demo mode**
-
-## Getting started
-
-**Download:** get `LogicFlow-<version>.dmg` from the [latest release](https://github.com/maxnowack/logicflow/releases/latest), open it and drag LogicFlow to Applications. It is signed and notarized, and libsigrok, the protocol decoders and the analyzer firmware are inside — nothing else to install. Or use Homebrew (it asks you to trust a tap outside its own repositories once):
-
-```bash
-brew trust maxnowack/tap
-```
-
-```bash
-brew install --cask maxnowack/tap/logicflow
-```
-
-LogicFlow updates itself from 1.1 on (LogicFlow ▸ Check for Updates…). Connect your analyzer, wait for **Ready to capture**, set rate and duration, and press **Capture** (⌘K).
-
-**Build from source** instead:
-
-1. Install Xcode and the sigrok libraries, which are bundled into the app at build time:
-
-   ```bash
-   brew install libsigrok libsigrokdecode
-   ```
-
-2. Clone the repository and open the project:
-
-   ```bash
-   git clone https://github.com/maxnowack/logicflow.git
-   ```
-
-   ```bash
-   open logicflow/LogicFlow.xcodeproj
-   ```
-
-3. Run the **LogicFlow** scheme to use a real analyzer, or **LogicFlow Demo** to explore the app with simulated signals and device states (no hardware needed).
-
-4. Connect your analyzer, wait for **Ready to capture**, set rate and duration, and press **Capture** (⌘K).
 
 ## Keyboard shortcuts
 
@@ -219,6 +206,26 @@ LogicFlow is a SwiftUI app with an AppKit waveform renderer. Device access runs 
 | `docs/adr/` | [Architecture decisions](docs/adr/README.md) |
 | `plans/` | [Open and done plans](plans/README.md) |
 | `AGENTS.md` | Working rules for people and coding agents |
+
+### Build from source
+
+1. Install Xcode and the sigrok libraries, which are bundled into the app at build time:
+
+   ```bash
+   brew install libsigrok libsigrokdecode
+   ```
+
+2. Clone the repository and open the project:
+
+   ```bash
+   git clone https://github.com/maxnowack/logicflow.git
+   ```
+
+   ```bash
+   open logicflow/LogicFlow.xcodeproj
+   ```
+
+3. Run the **LogicFlow** scheme to use a real analyzer, or **LogicFlow Demo** to explore the app with simulated signals and device states (no hardware needed).
 
 ### Build and test without hardware
 
