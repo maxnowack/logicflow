@@ -112,6 +112,8 @@ Device access is handled by [libsigrok](https://sigrok.org/wiki/Libsigrok), the 
 | Stop capture | ⌘. |
 | Reconnect analyzer | ⌘R |
 | Previous / next capture | ⌘[ / ⌘] |
+| Next / previous difference when comparing | ⌘' / ⇧⌘' |
+| Copy waveform as image | ⇧⌘C |
 | Decode protocol | ⇧⌘D |
 | Add cursor | ⌥⌘C |
 | Zoom to fit / to selection | ⌘0 / ⇧⌘0 |

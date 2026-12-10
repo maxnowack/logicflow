@@ -13,6 +13,10 @@ struct WorkspaceView: View {
                 ProtocolSuggestionBar(model: model, suggestions: suggestions)
             }
 
+            if let comparison = model.comparison {
+                ComparisonBar(model: model, comparison: comparison)
+            }
+
             if let session = model.currentSession, !session.samples.isEmpty {
                 waveformWorkspace(session: session)
             } else {
@@ -89,6 +93,85 @@ private struct ProtocolSuggestionBar: View {
         .padding(.vertical, 6)
         .background(.bar)
         .overlay(alignment: .bottom) { Divider() }
+    }
+}
+
+// MARK: - Comparison
+
+/// What the current capture is compared with, how many spans differ, and how to step through them.
+private struct ComparisonBar: View {
+    @ObservedObject var model: AppModel
+    let comparison: CaptureComparison
+
+    var body: some View {
+        HStack(spacing: 10) {
+            RoundedRectangle(cornerRadius: 1)
+                .fill(Color.orange.opacity(0.75))
+                .frame(width: 14, height: 3)
+                .accessibilityHidden(true)
+            Text("Comparing with \(comparison.referenceTitle)")
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Text(differenceSummary)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+            Spacer(minLength: 8)
+            if model.comparisonAlignments.count > 1 {
+                Picker("Align at", selection: alignment) {
+                    ForEach(model.comparisonAlignments) { alignment in
+                        Text(alignment.title).tag(alignment)
+                    }
+                }
+                .fixedSize()
+                .controlSize(.small)
+                .help("The point at which both captures are lined up")
+            }
+            ControlGroup {
+                Button {
+                    model.showPreviousDifference()
+                } label: {
+                    Image(systemName: "chevron.left")
+                }
+                .help("Previous difference (⇧⌘')")
+                .accessibilityLabel("Previous difference")
+                Button {
+                    model.showNextDifference()
+                } label: {
+                    Image(systemName: "chevron.right")
+                }
+                .help("Next difference (⌘')")
+                .accessibilityLabel("Next difference")
+            }
+            .fixedSize()
+            .controlSize(.small)
+            .disabled(!model.canStepDifferences)
+            Button {
+                model.endComparison()
+            } label: {
+                Image(systemName: "xmark")
+            }
+            .buttonStyle(.borderless)
+            .help("Stop comparing")
+            .accessibilityLabel("Stop comparing")
+        }
+        .font(.callout)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 5)
+        .background(.bar)
+        .overlay(alignment: .bottom) { Divider() }
+    }
+
+    private var differenceSummary: String {
+        let count = comparison.differences.count
+        switch count {
+        case 0: return "no differences"
+        case 1: return "1 difference"
+        default: return "\(comparison.truncated ? "over " : "")\(AppModel.groupedNumber(count)) differences"
+        }
+    }
+
+    private var alignment: Binding<CaptureComparison.Alignment> {
+        Binding(get: { comparison.alignment }, set: { model.setComparisonAlignment($0) })
     }
 }
 

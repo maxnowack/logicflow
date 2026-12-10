@@ -45,6 +45,17 @@ in the Find syntax, "Write to address" and "Any decoder warning"; both
 demo engines now generate chunks on demand (a capture until stopped asks
 for 100 million samples).
 
+Phase 5 done 2026-12-10: compare captures (history, session file, history
+context menu; aligned at start, trigger or cursor C1; exact runs per
+channel, capped at 100,000; ⌘' / ⇧⌘') and the waveform as a PNG (pasteboard
+⇧⌘C or file, selection or visible range, with lane names). Tested against a
+brute-force diff, including one changed UART byte (`CaptureComparisonTests`).
+Checked in the demo app: identical captures show no differences; moving
+C1 while aligned at it shows 215 runs with tints and the orange reference.
+Not checked in the app: the image itself — the automation may not touch
+the pasteboard and cannot see the save panel. Deviation: the "chosen
+cursor" is C1; the "cursor-bounded section" is the selection.
+
 ## Problem
 
 LogicFlow 1.0.0 captures and decodes, but the user still does the

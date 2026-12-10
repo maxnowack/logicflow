@@ -54,6 +54,11 @@ struct LogicFlowApp: App {
                 }
                 .keyboardShortcut("e", modifiers: [.command, .shift])
                 .disabled(model.currentSession == nil || model.isBusyCapturing)
+
+                Button("Save Waveform as Image…") {
+                    model.saveWaveformImage()
+                }
+                .disabled(!model.canRenderWaveformImage)
             }
 
             CommandMenu("Capture") {
@@ -88,6 +93,38 @@ struct LogicFlowApp: App {
                 }
                 .keyboardShortcut("]", modifiers: [.command])
                 .disabled(!model.canShowNextCapture)
+
+                Menu("Compare With") {
+                    ForEach(model.comparisonCandidates) { entry in
+                        Button(entry.session.title) {
+                            model.compare(withCaptureID: entry.id)
+                        }
+                    }
+                    if !model.comparisonCandidates.isEmpty {
+                        Divider()
+                    }
+                    Button("Session File…") {
+                        model.compareWithSessionFile()
+                    }
+                }
+                .disabled(!model.canCompare)
+
+                Button("Next Difference") {
+                    model.showNextDifference()
+                }
+                .keyboardShortcut("'", modifiers: [.command])
+                .disabled(!model.canStepDifferences)
+
+                Button("Previous Difference") {
+                    model.showPreviousDifference()
+                }
+                .keyboardShortcut("'", modifiers: [.command, .shift])
+                .disabled(!model.canStepDifferences)
+
+                Button("Stop Comparing") {
+                    model.endComparison()
+                }
+                .disabled(model.comparison == nil)
 
                 Divider()
 
@@ -127,6 +164,14 @@ struct LogicFlowApp: App {
                 }
                 .keyboardShortcut("d", modifiers: [.command, .option])
                 .disabled(model.currentSession == nil)
+            }
+
+            CommandGroup(after: .pasteboard) {
+                Button("Copy Waveform as Image") {
+                    model.copyWaveformImage()
+                }
+                .keyboardShortcut("c", modifiers: [.command, .shift])
+                .disabled(!model.canRenderWaveformImage)
             }
 
             CommandGroup(after: .textEditing) {

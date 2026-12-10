@@ -77,6 +77,12 @@ struct WaveformSurface: NSViewRepresentable {
         nsView.setSelectedChannelIndex(model.selectedChannelIndex)
         nsView.setSearchHighlights(model.searchHitRanges)
         nsView.revealDecoderLanes(request: model.decoderLaneRevealRequest)
+        nsView.setComparison(model.comparison)
+        if let request = model.waveformImageRequest {
+            nsView.render(request) { request, error in
+                model.waveformImageDelivered(request, error: error)
+            }
+        }
         let increaseContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         nsView.setTheme(increaseContrast ? .highContrast : model.waveformTheme)
     }
@@ -141,6 +147,11 @@ final class WaveformNSView: NSView {
     /// Sample spans of the decoded-data search hits, sorted by start.
     private var searchHighlights: [ClosedRange<Int>] = []
     private var decoderLaneRevealRequest = 0
+    /// The capture compared with this one: drawn under it, its differences tinted.
+    private var comparison: CaptureComparison?
+    private let referenceActivityIndex = SampleActivityIndex()
+    private var lastImageRequestID: UUID?
+    private static let imageLabelWidth: CGFloat = 104
 
     override var acceptsFirstResponder: Bool { true }
     override var isFlipped: Bool { true }
@@ -189,6 +200,117 @@ final class WaveformNSView: NSView {
             let lanesFit = max(contentHeight - visibleHeight, 0)
             self.applyVerticalScrollOffset(max(self.verticalScrollOffset, min(lanesFit, firstDecoderLane)))
         }
+    }
+
+    func setComparison(_ comparison: CaptureComparison?) {
+        guard comparison != self.comparison else { return }
+        if comparison?.referenceID != self.comparison?.referenceID {
+            referenceActivityIndex.update(samples: [])
+            referenceActivityIndex.update(samples: comparison?.reference ?? [])
+        }
+        self.comparison = comparison
+        needsDisplay = true
+    }
+
+    /// Renders the lanes with their names as a PNG, once per request, after this update pass.
+    func render(_ request: WaveformImageRequest, delivered: @escaping (WaveformImageRequest, Error?) -> Void) {
+        guard request.id != lastImageRequestID else { return }
+        lastImageRequestID = request.id
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let png = self.imagePNG(range: request.range) else {
+                delivered(request, CocoaError(.fileWriteUnknown))
+                return
+            }
+            do {
+                switch request.destination {
+                case .pasteboard:
+                    let pasteboard = NSPasteboard.general
+                    pasteboard.clearContents()
+                    pasteboard.setData(png, forType: .png)
+                    if let tiff = NSImage(data: png)?.tiffRepresentation {
+                        pasteboard.setData(tiff, forType: .tiff)
+                    }
+                case .file(let url):
+                    try png.write(to: url, options: .atomic)
+                }
+                delivered(request, nil)
+            } catch {
+                delivered(request, error)
+            }
+        }
+    }
+
+    /// The lanes in view, at the window's scale, with a column of lane names on the left.
+    /// With `range`, the image shows those samples instead of the visible ones.
+    private func imagePNG(range: Range<Int>?) -> Data? {
+        guard let session, bounds.width > 0, bounds.height > 0 else { return nil }
+        let saved = (viewportStartSample, visibleSampleCount, viewportStartSampleFloat, hoveredSample)
+        if let range, range.count > 1 {
+            viewportStartSample = range.lowerBound
+            viewportStartSampleFloat = CGFloat(range.lowerBound)
+            visibleSampleCount = range.count
+        }
+        hoveredSample = nil
+        defer {
+            (viewportStartSample, visibleSampleCount, viewportStartSampleFloat, hoveredSample) = saved
+            needsDisplay = true
+        }
+        guard let waveform = bitmapImageRepForCachingDisplay(in: bounds) else { return nil }
+        cacheDisplay(in: bounds, to: waveform)
+
+        let scale = CGFloat(waveform.pixelsWide) / bounds.width
+        let size = NSSize(width: Self.imageLabelWidth + bounds.width, height: bounds.height)
+        guard let output = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int((size.width * scale).rounded()), pixelsHigh: Int((size.height * scale).rounded()),
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ), let bitmapContext = NSGraphicsContext(bitmapImageRep: output) else { return nil }
+        output.size = size
+
+        let cgContext = bitmapContext.cgContext
+        cgContext.translateBy(x: 0, y: size.height * scale)
+        cgContext.scaleBy(x: scale, y: -scale)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: cgContext, flipped: true)
+        defer { NSGraphicsContext.restoreGraphicsState() }
+
+        let palette: any WaveformPalette = theme == .highContrast ? HighContrastPalette() : StandardPalette()
+        palette.background.setFill()
+        NSRect(origin: .zero, size: size).fill()
+        palette.rulerBackground.setFill()
+        NSRect(x: 0, y: 0, width: Self.imageLabelWidth, height: WaveformSurface.rulerHeight).fill()
+
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 11, weight: .medium),
+            .foregroundColor: palette.rulerText
+        ]
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(rect: NSRect(x: 0, y: WaveformSurface.rulerHeight, width: Self.imageLabelWidth, height: max(size.height - WaveformSurface.rulerHeight, 0))).addClip()
+        for lane in 0..<laneCount {
+            let rect = laneRect(lane)
+            guard rect.maxY > WaveformSurface.rulerHeight, rect.minY < size.height else { continue }
+            let isChannel = lane < session.channelCount
+            let name = isChannel
+                ? (lane < session.channelLabels.count ? session.channelLabels[lane] : "D\(lane)")
+                : annotationIndex.laneTitles[lane - session.channelCount]
+            if !isChannel {
+                palette.decoderLaneBackground.setFill()
+                NSRect(x: 0, y: rect.minY, width: Self.imageLabelWidth, height: rect.height).fill()
+            }
+            let text = NSAttributedString(string: name, attributes: attributes)
+            let textSize = text.size()
+            text.draw(with: NSRect(x: 10, y: rect.midY - textSize.height / 2, width: Self.imageLabelWidth - 16, height: textSize.height),
+                      options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+            palette.laneSeparator.setStroke()
+            NSBezierPath.strokeLine(from: NSPoint(x: 0, y: rect.maxY - 0.5), to: NSPoint(x: Self.imageLabelWidth, y: rect.maxY - 0.5))
+        }
+        NSGraphicsContext.restoreGraphicsState()
+
+        let image = NSImage(size: bounds.size)
+        image.addRepresentation(waveform)
+        image.draw(in: NSRect(x: Self.imageLabelWidth, y: 0, width: bounds.width, height: bounds.height),
+                   from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        bitmapContext.flushGraphics()
+        return output.representation(using: .png, properties: [:])
     }
 
     func setSearchHighlights(_ ranges: [ClosedRange<Int>]) {
@@ -329,21 +451,29 @@ final class WaveformNSView: NSView {
     }
 
     private func makeBuckets(visibleRange: Range<Int>, session: CaptureSession) -> [Bucket] {
+        makeBuckets(visibleRange: visibleRange, samples: session.samples, index: activityIndex, shift: 0)
+    }
+
+    /// Buckets of `samples`, whose sample `i - shift` lines up with displayed sample `i`.
+    /// Columns outside `samples` are left out.
+    private func makeBuckets(visibleRange: Range<Int>, samples: [UInt16], index: SampleActivityIndex, shift: Int) -> [Bucket] {
         let bucketCount = max(Int(bounds.width.rounded(.up)), 1)
         var buckets: [Bucket] = []
         buckets.reserveCapacity(bucketCount)
-        let samples = session.samples
 
         for bucket in 0..<bucketCount {
-            let start = visibleRange.lowerBound + (bucket * visibleRange.count) / bucketCount
-            let end = min(max(visibleRange.lowerBound + ((bucket + 1) * visibleRange.count) / bucketCount, start + 1), visibleRange.upperBound)
-            guard start < visibleRange.upperBound else { break }
+            let displayedStart = visibleRange.lowerBound + (bucket * visibleRange.count) / bucketCount
+            guard displayedStart < visibleRange.upperBound else { break }
+            let displayedEnd = min(max(visibleRange.lowerBound + ((bucket + 1) * visibleRange.count) / bucketCount, displayedStart + 1), visibleRange.upperBound)
+            let start = max(displayedStart - shift, 0)
+            let end = min(displayedEnd - shift, samples.count)
+            guard start < end else { continue }
             buckets.append(Bucket(
                 x0: CGFloat(bucket),
                 x1: min(CGFloat(bucket + 1), bounds.width),
                 first: samples[start],
                 last: samples[end - 1],
-                changes: activityIndex.changes(in: start..<end, samples: samples)
+                changes: index.changes(in: start..<end, samples: samples)
             ))
         }
         return buckets
@@ -373,26 +503,68 @@ final class WaveformNSView: NSView {
         let highY = rect.minY + 10
         let lowY = rect.maxY - 10
 
+        if let comparison, comparison.channelMask & (1 << UInt16(channel)) != 0 {
+            drawDifferences(channel: channel, rect: rect, comparison: comparison, visibleRange: visibleRange, palette: palette)
+            if buckets != nil {
+                let reference = makeBuckets(visibleRange: visibleRange, samples: comparison.reference, index: referenceActivityIndex, shift: comparison.shift)
+                drawCompressedLane(channel: channel, highY: highY, lowY: lowY, buckets: reference, color: palette.reference, lineWidth: 1.5)
+            } else {
+                drawDetailedLane(channel: channel, highY: highY, lowY: lowY, visibleRange: visibleRange, samples: comparison.reference,
+                                 shift: comparison.shift, color: palette.reference, lineWidth: 1.5)
+            }
+        }
+
         if let buckets {
-            drawCompressedLane(channel: channel, highY: highY, lowY: lowY, buckets: buckets, palette: palette)
+            drawCompressedLane(channel: channel, highY: highY, lowY: lowY, buckets: buckets, color: palette.waveform, lineWidth: 2)
         } else {
-            drawDetailedLane(channel: channel, highY: highY, lowY: lowY, visibleRange: visibleRange, palette: palette, session: session)
+            drawDetailedLane(channel: channel, highY: highY, lowY: lowY, visibleRange: visibleRange, samples: session.samples,
+                             shift: 0, color: palette.waveform, lineWidth: 2)
         }
     }
 
-    private func drawDetailedLane(channel: Int, highY: CGFloat, lowY: CGFloat, visibleRange: Range<Int>, palette: WaveformPalette, session: CaptureSession) {
+    /// Tints the runs where this channel differs from the compared capture; a run narrower
+    /// than a point stays visible.
+    private func drawDifferences(channel: Int, rect: NSRect, comparison: CaptureComparison, visibleRange: Range<Int>, palette: WaveformPalette) {
+        let bit = UInt16(1) << UInt16(channel)
+        let runs = comparison.differences
+        var low = 0, high = runs.count
+        while low < high {
+            let mid = (low + high) / 2
+            if runs[mid].range.upperBound <= visibleRange.lowerBound { low = mid + 1 } else { high = mid }
+        }
+        palette.difference.setFill()
+        var lastMaxX = -CGFloat.infinity
+        var index = low
+        while index < runs.count, runs[index].range.lowerBound < visibleRange.upperBound {
+            let run = runs[index]
+            index += 1
+            guard run.channels & bit != 0 else { continue }
+            let startX = xPosition(for: run.range.lowerBound, totalWidth: bounds.width)
+            let endX = max(xPosition(for: run.range.upperBound, totalWidth: bounds.width), startX + 2)
+            guard endX > lastMaxX + 0.5 else { continue }
+            let x = max(startX, lastMaxX)
+            NSBezierPath(rect: NSRect(x: x, y: rect.minY + 2, width: endX - x, height: rect.height - 4)).fill()
+            lastMaxX = endX
+        }
+    }
+
+    /// Draws `samples`, whose sample `i - shift` lines up with displayed sample `i`, sample by sample.
+    private func drawDetailedLane(channel: Int, highY: CGFloat, lowY: CGFloat, visibleRange: Range<Int>, samples: [UInt16], shift: Int, color: NSColor, lineWidth: CGFloat) {
+        let lower = max(visibleRange.lowerBound - shift, 0)
+        let upper = min(visibleRange.upperBound - shift, samples.count)
+        guard lower < upper else { return }
         let path = NSBezierPath()
-        var iterator = visibleRange.lowerBound
-        let initialValue = ((session.samples[iterator] >> channel) & 1) == 1
-        path.move(to: NSPoint(x: xPosition(for: iterator, totalWidth: bounds.width), y: initialValue ? highY : lowY))
+        var iterator = lower
+        let initialValue = ((samples[iterator] >> channel) & 1) == 1
+        path.move(to: NSPoint(x: xPosition(for: iterator + shift, totalWidth: bounds.width), y: initialValue ? highY : lowY))
 
         var currentValue = initialValue
-        while iterator < visibleRange.upperBound - 1 {
+        while iterator < upper - 1 {
             let nextIndex = iterator + 1
-            let nextValue = ((session.samples[nextIndex] >> channel) & 1) == 1
+            let nextValue = ((samples[nextIndex] >> channel) & 1) == 1
 
             if nextValue != currentValue {
-                let transitionX = xPosition(for: nextIndex, totalWidth: bounds.width)
+                let transitionX = xPosition(for: nextIndex + shift, totalWidth: bounds.width)
                 path.line(to: NSPoint(x: transitionX, y: currentValue ? highY : lowY))
                 path.line(to: NSPoint(x: transitionX, y: nextValue ? highY : lowY))
                 currentValue = nextValue
@@ -401,18 +573,18 @@ final class WaveformNSView: NSView {
             iterator = nextIndex
         }
 
-        let endX = xPosition(for: visibleRange.upperBound, totalWidth: bounds.width)
+        let endX = xPosition(for: upper + shift, totalWidth: bounds.width)
         path.line(to: NSPoint(x: endX, y: currentValue ? highY : lowY))
 
-        palette.waveform.setStroke()
-        path.lineWidth = 2
+        color.setStroke()
+        path.lineWidth = lineWidth
         path.stroke()
     }
 
     /// Zoomed-out drawing. A column whose bucket contains any transition on this channel
     /// gets a full-height stroke, so fast signals show as a solid band rather than as a
     /// slower signal that is not there.
-    private func drawCompressedLane(channel: Int, highY: CGFloat, lowY: CGFloat, buckets: [Bucket], palette: WaveformPalette) {
+    private func drawCompressedLane(channel: Int, highY: CGFloat, lowY: CGFloat, buckets: [Bucket], color: NSColor, lineWidth: CGFloat) {
         let bit = UInt16(1) << UInt16(channel)
         let path = NSBezierPath()
         var previousLast: Bool?
@@ -443,8 +615,8 @@ final class WaveformNSView: NSView {
             previousLast = last
         }
 
-        palette.waveform.setStroke()
-        path.lineWidth = 2
+        color.setStroke()
+        path.lineWidth = lineWidth
         path.stroke()
     }
 
@@ -1235,6 +1407,13 @@ private protocol WaveformPalette {
     var annotationFill: NSColor { get }
     var annotationStroke: NSColor { get }
     var annotationText: NSColor { get }
+}
+
+extension WaveformPalette {
+    /// The compared capture, drawn thinner beneath the current one.
+    var reference: NSColor { NSColor.systemOrange.withAlphaComponent(0.75) }
+    /// Spans where the two captures differ.
+    var difference: NSColor { NSColor.systemRed.withAlphaComponent(0.28) }
 }
 
 private struct StandardPalette: WaveformPalette {

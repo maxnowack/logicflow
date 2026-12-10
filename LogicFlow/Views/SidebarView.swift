@@ -156,6 +156,12 @@ struct SidebarView: View {
         .buttonStyle(.plain)
         .disabled(model.isBusyCapturing)
         .accessibilityAddTraits(isCurrent ? .isSelected : [])
+        .contextMenu {
+            Button("Compare with Current Capture") {
+                model.compare(withCaptureID: entry.id)
+            }
+            .disabled(isCurrent || !model.canCompare || entry.session.samples.isEmpty)
+        }
     }
 }
 

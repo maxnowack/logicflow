@@ -101,6 +101,13 @@ No custom animation. Zoom and pan follow the input directly.
   (For the duration / Until stopped, with the budget), toggle "Stop early
   on decoded data", then Protocol, When (Data matches / Write to address /
   Any decoder warning) and the value field.
+- **Comparison bar** — under the suggestion bar while comparing: orange
+  swatch (the reference trace's color), "Comparing with <title>", the
+  difference count, *Align at* pop-up (only when more than one anchor
+  fits), previous/next segmented control (labels "Previous difference" /
+  "Next difference"), × "Stop comparing". The reference trace is
+  `systemOrange` at 75 %, 1.5 pt under the 2 pt waveform; differences are
+  `systemRed` at 28 % across the lane.
 - **Protocol suggestion bar** — under the capture strip: "Looks like", one
   small bordered button per suggestion (play symbol and title, accessibility
   label "Decode <title>"), × to hide; disabled while decoding.

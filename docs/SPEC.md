@@ -162,6 +162,18 @@ exposing sigrok's internals (ADR 0004).
 - Quitting with unsaved captures asks: Save…, Cancel, Quit Without Saving.
 - Open (⌘O) and Open Recent reopen session files; a missing file is a
   friendly error.
+- **Compare:** Capture ▸ Compare With (a capture of the history or a
+  session file) or *Compare with Current Capture* in a history row's
+  context menu. The other capture is drawn thinner in orange beneath the
+  current one, lined up at the trigger when both have one, otherwise at
+  the start; the bar above the waveform switches to Cursor C1 (and the
+  comparison follows when C1 moves). Every sample of the overlap is
+  compared on the channels both captures have; differing runs are tinted
+  red in the lanes that differ (at most 100,000 runs, the bar then says
+  "over"). Next / previous difference: ⌘' / ⇧⌘', wrapping around; the
+  status line names the run and its channels. Captures at different
+  sample rates are not compared, and the status line says so. Switching
+  to another capture ends the comparison.
 - Verified by: `e2e/sessions-and-export.md`.
 
 ### Export
@@ -169,6 +181,11 @@ exposing sigrok's internals (ADR 0004).
 - *Export…* (⇧⌘E) with format choice (CSV or RAW) in the save panel; on
   success a status message offers *Show in Finder*.
 - Formats: `docs/ARCHITECTURE.md` §"Export".
+- **Waveform as image:** Edit ▸ Copy Waveform as Image (⇧⌘C) and File ▸
+  Save Waveform as Image… write a PNG of the lanes in view — channels and
+  decoder lanes with their names in a column on the left, ruler, cursors
+  and comparison — at the window's scale. With a selection, the image
+  shows the selected samples instead of the visible ones.
 - Verified by: `e2e/sessions-and-export.md`.
 
 ### Diagnostics

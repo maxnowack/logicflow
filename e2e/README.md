@@ -15,7 +15,7 @@ and the **LogicFlow** build. Rules for plans:
 | [waveform.md](waveform.md) | Waveform | yes | — |
 | [decoding.md](decoding.md) | Decoding | yes | not blocked |
 | [decoded-data.md](decoded-data.md) | Decoded data | yes | — |
-| [sessions-and-export.md](sessions-and-export.md) | Capture history, saving and quitting; Export | yes | — |
+| [sessions-and-export.md](sessions-and-export.md) | Capture history, saving and quitting (compare); Export (image) | yes | — |
 
 ## Last execution
 

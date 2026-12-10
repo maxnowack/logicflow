@@ -33,9 +33,22 @@ final class AppModel: ObservableObject {
     @Published private(set) var currentSession: CaptureSession? {
         didSet {
             syncCurrentSessionIntoHistory()
-            if oldValue?.id != currentSession?.id { refreshProtocolSuggestions() }
+            if oldValue?.id != currentSession?.id {
+                refreshProtocolSuggestions()
+                endComparison()
+            } else if comparison?.alignment == .firstCursor, oldValue?.cursorSamples.first != currentSession?.cursorSamples.first {
+                updateComparison(alignment: .firstCursor, revealFirst: false)
+            }
         }
     }
+    /// The capture drawn under the current one, and where the two differ.
+    @Published var comparison: CaptureComparison?
+    /// The capture being compared with, kept to line it up again at another anchor.
+    var comparisonReference: CaptureSession?
+    /// The comparison being computed; replaced when the alignment or cursor changes again.
+    var comparisonTask: Task<Void, Never>?
+    /// Asks the waveform to render itself as a PNG; see `WaveformImageRequest`.
+    @Published var waveformImageRequest: WaveformImageRequest?
     /// Decodes the current capture looks like it carries, from `ProtocolDetector`.
     @Published var protocolSuggestions: [ProtocolSuggestion] = []
     /// Record until the user stops (or the stop condition matches), up to the sample budget.
@@ -98,7 +111,7 @@ final class AppModel: ObservableObject {
     weak var undoManager: UndoManager?
 
     let service: AcquisitionServing
-    private let documentStore: SessionDocumentStore
+    let documentStore: SessionDocumentStore
     private var currentCaptureSummary: CaptureSessionSummary?
     private var statusMessageTask: Task<Void, Never>?
     private let logger = Logger(subsystem: "de.unsou.LogicFlow", category: "AppModel")
