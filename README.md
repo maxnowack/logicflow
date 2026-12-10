@@ -1,28 +1,46 @@
-<img src="plans/done/app-icon/app-icon.png" alt="LogicFlow app icon: a loupe over a serial signal, decoding it into the bytes DE AD" width="128" align="right">
+<div align="center">
 
-# LogicFlow – Native sigrok Alternative for macOS
+<img src="plans/done/app-icon/app-icon.png" alt="LogicFlow app icon: a loupe over a serial signal, decoding it into the bytes DE AD" width="160">
 
-**LogicFlow is a native macOS alternative to sigrok's PulseView for affordable USB logic analyzers.** It uses the same proven [libsigrok](https://sigrok.org/wiki/Libsigrok) driver under the hood, but wraps it in a real Mac app instead of a cross-platform Qt interface. No Homebrew builds of PulseView, no XQuartz, no sigrok-cli command lines.
+# LogicFlow
 
-Plug in a 24 MHz, 8-channel fx2lafw-compatible analyzer (Cypress CY7C68013A / FX2 based boards like the WeAct Logic Analyzer, often sold as generic "USB logic analyzer" clones). LogicFlow lets you capture digital signals, inspect them in a smooth waveform view, measure timing and frequency, and decode I2C, SPI and UART.
+### The native sigrok alternative for macOS
 
-![LogicFlow, a native sigrok and PulseView alternative, capturing an 8-channel logic signal on macOS](plans/done/ux-review-2026-12-10/after-02-capture-complete.jpg)
+Capture, inspect, measure and decode digital signals from low-cost FX2 / fx2lafw USB logic analyzers in a real Mac app.
 
-> **Status: early development.** Capture, the waveform viewer, measurements, sessions and export work today. Protocol decoding currently shows demo output while the real `libsigrokdecode` engine is being wired in. The edge trigger has not yet been verified on real hardware. See [Known limitations](docs/SPEC.md#known-limitations).
+[![License: GPL v3+](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE) ![macOS 26.4+](https://img.shields.io/badge/macOS-26.4%2B-black?logo=apple) ![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-native-black) ![Swift](https://img.shields.io/badge/Swift-SwiftUI%20%2B%20AppKit-F05138?logo=swift&logoColor=white) ![Status: early development](https://img.shields.io/badge/status-early%20development-orange)
+
+[Features](#what-logicflow-does) · [Why not PulseView?](#why-a-sigrok-alternative-for-macos) · [Hardware](#supported-hardware) · [Getting started](#getting-started) · [FAQ](#faq) · [Contributing](#contributing)
+
+<br>
+
+<img src="plans/done/ux-review-2026-12-10/after-02-capture-complete.jpg" alt="LogicFlow, a native sigrok and PulseView alternative, capturing an 8-channel logic signal on macOS" width="900">
+
+</div>
+
+<br>
+
+**LogicFlow is a native macOS alternative to sigrok's PulseView for affordable USB logic analyzers.** It uses the same proven [libsigrok](https://sigrok.org/wiki/Libsigrok) driver under the hood, but wraps it in a real Mac app instead of a cross-platform Qt interface: no Homebrew builds of PulseView, no XQuartz, no sigrok-cli command lines.
+
+Plug in a 24 MHz, 8-channel fx2lafw-compatible analyzer (Cypress CY7C68013A / FX2 based boards like the WeAct Logic Analyzer, often sold as generic "USB logic analyzer" clones) and debug I2C, SPI and UART buses, firmware timing and glitches.
+
+> [!NOTE]
+> **Early development.** Capture, the waveform viewer, measurements, sessions and export work today. Protocol decoding still shows demo output while the real `libsigrokdecode` engine is wired in, and the edge trigger has not yet been verified on real hardware. See [Known limitations](docs/SPEC.md#known-limitations).
 
 ## What LogicFlow does
 
 A logic analyzer records the digital signals on a circuit's pins (high or low) many millions of times per second. With LogicFlow you see what your microcontroller, sensor or bus is *actually* doing. Use it to debug firmware, check a protocol or find a timing bug.
 
-- **One-click capture.** Pick a sample rate (1–24 MHz) and a duration in milliseconds, then press Capture (⌘K). LogicFlow shows in advance how many samples and how much memory a capture will use, and caps it before it can run your Mac out of memory.
-- **Trigger on an edge.** Start recording immediately or on a rising or falling edge of any channel, with a short pre-trigger window so you see what happened just before.
-- **Accurate waveform view.** Zoom from the whole capture down to single samples. Even fully zoomed out, every glitch and short pulse stays visible; LogicFlow never hides or invents edges through sampling artifacts.
-- **Measure without mental math.** See frequency and duty cycle of the selected channel, Δt and 1/Δt between cursors and over a selection. Cursors snap to signal edges (hold ⌥ to place them freely).
-- **Decode I2C, SPI and UART.** Choose a protocol, map its signals (SCL, SDA, MOSI, TX …) to channels, and read the decoded bytes in their own lane under the waveform. Click an event to jump to it.
-- **Never lose a capture.** Recent captures stay available (⌘[ / ⌘]), unsaved ones are marked, and LogicFlow asks before you quit with unsaved work.
-- **Save and export.** Save sessions as `.logicflowsession` files and reopen them later, or export raw samples as **CSV** or **RAW binary** for Python, MATLAB, Excel or your own scripts.
-- **Built for the Mac.** Native menus and keyboard shortcuts, an inspector sidebar, undo for cursors, channel names and decodes, a right-click context menu, VoiceOver support, Increase Contrast, light and dark mode.
-- **Clear errors.** If the analyzer is unplugged or needs its firmware, LogicFlow tells you what to do and offers a one-click fix (Reconnect ⌘R) instead of a cryptic error code.
+| Feature | What it does |
+|---|---|
+| ⚡️ **One-click capture** | Pick a sample rate (1–24 MHz) and a duration, press Capture (⌘K). LogicFlow shows samples and memory in advance and caps a capture before it can run your Mac out of memory. |
+| 🎯 **Edge trigger** | Start immediately or on a rising or falling edge of any channel, with a short pre-trigger window. |
+| 🔍 **Accurate waveforms** | Zoom from the whole capture down to single samples. Even fully zoomed out, every glitch stays visible; no edges are hidden or invented by sampling. |
+| 📏 **Measurements** | Frequency and duty cycle, Δt and 1/Δt between cursors and over a selection. Cursors snap to edges (⌥ to place freely). |
+| 🧩 **Protocol decoding** | Decode I2C, SPI and UART into their own lane under the waveform; click an event to jump to it. |
+| 💾 **Sessions and export** | Save `.logicflowsession` files, browse recent captures (⌘[ / ⌘]), export **CSV** or **RAW** for Python, MATLAB or Excel. |
+| 🍏 **Built for the Mac** | Native menus and shortcuts, inspector sidebar, undo, context menus, VoiceOver, Increase Contrast, light and dark mode. |
+| 🩺 **Clear errors** | Unplugged analyzer or missing firmware? LogicFlow says what to do and offers a one-click fix (Reconnect ⌘R). |
 
 ## Why a sigrok alternative for macOS?
 
@@ -101,32 +119,68 @@ There is no prebuilt download yet; build LogicFlow from source:
 
 ## FAQ
 
-**Is LogicFlow a sigrok alternative for macOS?**
+<details>
+<summary><b>Is LogicFlow a sigrok alternative for macOS?</b></summary>
+
 Yes. LogicFlow replaces sigrok's frontends (PulseView and sigrok-cli) with a native Mac app, while still using libsigrok to talk to the hardware. You keep sigrok's reliable fx2lafw support and get a real macOS interface.
 
-**Is LogicFlow a PulseView alternative for Mac?**
+</details>
+
+<details>
+<summary><b>Is LogicFlow a PulseView alternative for Mac?</b></summary>
+
 Yes, for FX2-based analyzers. It covers the everyday PulseView workflow (capture, trigger, inspect, measure, decode, export) with a focus on speed and Mac conventions. For other sigrok devices, keep using PulseView.
 
-**Do I have to install sigrok or PulseView first?**
+</details>
+
+<details>
+<summary><b>Do I have to install sigrok or PulseView first?</b></summary>
+
 No. The libsigrok libraries are bundled into the app when it is built. You don't need PulseView or sigrok-cli.
 
-**Does LogicFlow run on Apple Silicon?**
+</details>
+
+<details>
+<summary><b>Does LogicFlow run on Apple Silicon?</b></summary>
+
 Yes, it is a native Apple Silicon app.
 
-**Does it work with Saleae Logic analyzers?**
+</details>
+
+<details>
+<summary><b>Does it work with Saleae Logic analyzers?</b></summary>
+
 LogicFlow does not support original Saleae hardware. It works with the many low-cost CY7C68013A boards that run the open-source fx2lafw firmware.
 
-**Which protocols can it decode?**
+</details>
+
+<details>
+<summary><b>Which protocols can it decode?</b></summary>
+
 I2C, SPI and UART. Decoding is currently demo output; the real libsigrokdecode engine is in progress.
 
-**Can I analyze captures in other tools?**
+</details>
+
+<details>
+<summary><b>Can I analyze captures in other tools?</b></summary>
+
 Yes. Export to CSV (sample index, time and the channel bits per row) or RAW binary samples.
 
-**Is LogicFlow free and open source?**
+</details>
+
+<details>
+<summary><b>Is LogicFlow free and open source?</b></summary>
+
 Yes. LogicFlow is GPL-3.0-or-later. Because it bundles the GPL-licensed sigrok libraries, it will be distributed as a signed and notarized download rather than through the Mac App Store.
 
-**Do I need an analyzer to try it?**
+</details>
+
+<details>
+<summary><b>Do I need an analyzer to try it?</b></summary>
+
 No. The *LogicFlow Demo* scheme simulates a connected analyzer, firmware upload, disconnects and captures.
+
+</details>
 
 ## For developers
 
