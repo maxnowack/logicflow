@@ -17,6 +17,7 @@ let package = Package(
                 "Views",
                 "LogicFlowApp.swift",
                 "Assets.xcassets",
+                "AppIcon.icon",
                 "Resources",
                 "Services/XPC"
             ],
