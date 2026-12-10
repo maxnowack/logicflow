@@ -207,6 +207,11 @@ exposing sigrok's internals (ADR 0004).
   says what to do when it cannot run (no analyzer ready, no capture yet,
   nothing recognized). *Capture with LogicFlow* and *Export the LogicFlow
   capture* work from Spotlight and Siri.
+- **Updates:** LogicFlow ▸ Check for Updates… (release builds only).
+  Sparkle asks on the second launch whether to check automatically, then
+  offers new versions with their notes and installs them on request.
+  Homebrew: `brew install --cask maxnowack/tap/logicflow`; the cask leaves
+  updates to the app.
 - Verified by: `e2e/mac-integration.md`.
 
 ## Known limitations

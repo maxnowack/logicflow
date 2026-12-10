@@ -3,6 +3,9 @@
 #
 #   scripts/release.sh <output dir>
 #
+# Writes LogicFlow-<version>.dmg, its .sha256 and appcast.xml (the Sparkle feed, signed with
+# the EdDSA key in the login keychain, account "logicflow"; ADR 0011).
+#
 # Needs a Developer ID Application certificate of team 95ZC649QPM in the keychain and an
 # App Store Connect API key: ASC_KEY_ID and ASC_ISSUER_ID, and either ASC_KEY_PATH (the .p8)
 # or ASC_KEY_KEYCHAIN_ITEM (a login keychain generic password holding it). The key is
@@ -41,6 +44,17 @@ xcodebuild -project LogicFlow.xcodeproj -scheme LogicFlow -configuration Release
 
 APP="$DERIVED/Build/Products/Release/LogicFlow.app"
 VERSION="$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$APP/Contents/Info.plist")"
+
+# Xcode signs Sparkle.framework but not the helpers inside it; notarization needs every one
+# signed with Developer ID, the hardened runtime and a timestamp. Inside out, then the app.
+SIGN=(codesign --force --sign "$IDENTITY: Max Nowack ($TEAM)" --options runtime --timestamp)
+SPARKLE="$APP/Contents/Frameworks/Sparkle.framework/Versions/B"
+"${SIGN[@]}" "$SPARKLE/XPCServices/Installer.xpc"
+"${SIGN[@]}" --preserve-metadata=entitlements "$SPARKLE/XPCServices/Downloader.xpc"
+"${SIGN[@]}" "$SPARKLE/Autoupdate"
+"${SIGN[@]}" "$SPARKLE/Updater.app"
+"${SIGN[@]}" "$APP/Contents/Frameworks/Sparkle.framework"
+"${SIGN[@]}" --preserve-metadata=identifier,entitlements,flags "$APP"
 codesign --verify --deep --strict "$APP"
 
 STAGE="$OUT/dmg"; DMG="$OUT/LogicFlow-$VERSION.dmg"
@@ -56,3 +70,11 @@ grep -q "status: Accepted" "$OUT/notarization.txt" || { echo "error: notarizatio
 xcrun stapler staple "$DMG"
 spctl -a -vv -t open --context context:primary-signature "$DMG"
 shasum -a 256 "$DMG" | tee "$DMG.sha256"
+
+# The feed lists this version; the app reads it from the latest release's assets.
+FEED="$OUT/appcast"; rm -rf "$FEED"; mkdir -p "$FEED"; cp "$DMG" "$FEED/"
+"$DERIVED/SourcePackages/artifacts/sparkle/Sparkle/bin/generate_appcast" --account logicflow \
+  --download-url-prefix "https://github.com/maxnowack/LogicFlow/releases/download/v$VERSION/" \
+  --link "https://github.com/maxnowack/LogicFlow" -o "$OUT/appcast.xml" "$FEED"
+rm -rf "$FEED"
+grep -q "sparkle:edSignature" "$OUT/appcast.xml" || { echo "error: appcast.xml is not signed" >&2; exit 1; }

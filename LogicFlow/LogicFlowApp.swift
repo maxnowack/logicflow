@@ -5,6 +5,7 @@ import SwiftUI
 struct LogicFlowApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var model = AppModel.live()
+    @StateObject private var updater = SoftwareUpdater()
 
     var body: some Scene {
         Window("LogicFlow", id: "main") {
@@ -18,6 +19,15 @@ struct LogicFlowApp: App {
         .defaultSize(width: 1_180, height: 720)
         .windowResizability(.contentMinSize)
         .commands {
+            CommandGroup(after: .appInfo) {
+                if updater.isAvailable {
+                    Button("Check for Updates…") {
+                        updater.checkForUpdates()
+                    }
+                    .disabled(!updater.canCheckForUpdates)
+                }
+            }
+
             CommandGroup(replacing: .newItem) {
                 Button("Open Session…") {
                     model.openSession()

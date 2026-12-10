@@ -186,14 +186,21 @@ system's preview.
 ## Auth
 
 None. The app runs locally for the logged-in user; the helper is reachable
-only from its own app bundle. No network access.
+only from its own app bundle. The app has no network entitlement; Release
+builds check for updates through Sparkle's downloader service, which
+fetches `appcast.xml` from the latest GitHub release and the DMG it names.
+An update is installed only if its EdDSA signature matches the public key
+in the app and its code signature matches the installed app's (ADR 0011).
 
 ## Data
 
 Captured samples, channel names, cursors and annotations — no personal
-data. Nothing leaves the machine except files the user saves or exports.
+data. Nothing leaves the machine except files the user saves or exports;
+the update check sends only Sparkle's request for the feed.
 Logs use `os.Logger` and never contain sample payloads.
 
 ## Deployment shape
 
-A single desktop app; one helper process per running app instance.
+A single desktop app; one helper process per running app instance. The
+bundle also holds the two Quick Look extensions and Sparkle.framework with
+its installer and downloader services.

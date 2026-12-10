@@ -37,7 +37,11 @@ A logic analyzer records the digital signals on a circuit's pins (high or low) m
 | 🎯 **Edge trigger** | Start immediately or on a rising or falling edge of any channel, with a short pre-trigger window. |
 | 🔍 **Accurate waveforms** | Zoom from the whole capture down to single samples. Even fully zoomed out, every glitch stays visible; no edges are hidden or invented by sampling. |
 | 📏 **Measurements** | Frequency and duty cycle, Δt and 1/Δt between cursors and over a selection. Cursors snap to edges (⌥ to place freely). |
-| 🧩 **Protocol decoding** | Decode about 100 protocols with libsigrokdecode (I2C, SPI, UART, CAN, 1-Wire …) into lanes under the waveform; click an event to jump to it. |
+| 🧩 **Protocol decoding** | Decode about 100 protocols with libsigrokdecode (I2C, SPI, UART, CAN, 1-Wire …) into lanes under the waveform; click an event to jump to it. Stack decoders on others (an I2C EEPROM on I2C). |
+| 🪄 **Protocol detection** | After a capture LogicFlow recognizes UART, I2C, SPI and PWM with their baud rate, clock and mode; one click decodes. Bus timing outside the spec is flagged. |
+| 📋 **Decoded data** | Transactions in a table with the chip behind each I2C address or SPI flash, a serial terminal, search (⌘F) and CSV export. |
+| 🛑 **Stop on data** | Capture until stopped and stop when the decoded data matches — text on a UART, a write to an I2C address or a decoder warning. |
+| 🔀 **Compare captures** | Draw a second capture under the current one and step through every span that differs (⌘'). Copy the waveform as an image (⇧⌘C). |
 | 💾 **Sessions and export** | Save `.logicflowsession` files, browse recent captures (⌘[ / ⌘]), export **CSV** or **RAW** for Python, MATLAB or Excel. |
 | 🍏 **Built for the Mac** | Native menus and shortcuts, inspector sidebar, undo, context menus, VoiceOver, Increase Contrast, light and dark mode. Session thumbnails and previews in Finder, and Shortcuts actions to capture, decode and export. |
 | 🩺 **Clear errors** | Unplugged analyzer or missing firmware? LogicFlow says what to do and offers a one-click fix (Reconnect ⌘R). |
@@ -80,7 +84,13 @@ Device access is handled by [libsigrok](https://sigrok.org/wiki/Libsigrok), the 
 
 ## Getting started
 
-**Download:** get `LogicFlow-<version>.dmg` from the [latest release](https://github.com/maxnowack/logicflow/releases/latest), open it and drag LogicFlow to Applications. It is signed and notarized, and libsigrok, the protocol decoders and the analyzer firmware are inside — nothing else to install. Connect your analyzer, wait for **Ready to capture**, set rate and duration, and press **Capture** (⌘K).
+**Download:** get `LogicFlow-<version>.dmg` from the [latest release](https://github.com/maxnowack/logicflow/releases/latest), open it and drag LogicFlow to Applications. It is signed and notarized, and libsigrok, the protocol decoders and the analyzer firmware are inside — nothing else to install. Or use Homebrew:
+
+```bash
+brew install --cask maxnowack/tap/logicflow
+```
+
+LogicFlow updates itself from 1.1 on (LogicFlow ▸ Check for Updates…). Connect your analyzer, wait for **Ready to capture**, set rate and duration, and press **Capture** (⌘K).
 
 **Build from source** instead:
 

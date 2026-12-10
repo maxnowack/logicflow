@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		B200001E2F7D0001000D9987 /* LogicFlowQuickLook.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B20000112F7D0001000D9987 /* LogicFlowQuickLook.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		B200003E2F7D0001000D9987 /* LogicFlowThumbnail.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B20000312F7D0001000D9987 /* LogicFlowThumbnail.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		C30000032F7D0001000D9987 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = C30000022F7D0001000D9987 /* Sparkle */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -83,6 +84,7 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				"LogicFlow-Info.plist",
+				LogicFlow.entitlements,
 			);
 			target = 008062672F7CE690000D9987 /* LogicFlow */;
 		};
@@ -133,6 +135,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				C30000032F7D0001000D9987 /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -208,6 +211,7 @@
 			);
 			name = LogicFlow;
 			packageProductDependencies = (
+				C30000022F7D0001000D9987 /* Sparkle */,
 			);
 			productName = LogicFlow;
 			productReference = 008062682F7CE690000D9987 /* LogicFlow.app */;
@@ -315,6 +319,9 @@
 			mainGroup = 0080625F2F7CE690000D9987;
 			minimizedProjectReferenceProxies = 1;
 			preferredProjectObjectVersion = 77;
+			packageReferences = (
+				C30000012F7D0001000D9987 /* XCRemoteSwiftPackageReference "Sparkle" */,
+			);
 			productRefGroup = 008062692F7CE690000D9987 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -640,6 +647,7 @@
 				MARKETING_VERSION = 1.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = de.unsou.LogicFlow;
 				INFOPLIST_FILE = "LogicFlow/LogicFlow-Info.plist";
+				CODE_SIGN_ENTITLEMENTS = LogicFlow/LogicFlow.entitlements;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -674,6 +682,7 @@
 				MARKETING_VERSION = 1.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = de.unsou.LogicFlow;
 				INFOPLIST_FILE = "LogicFlow/LogicFlow-Info.plist";
+				CODE_SIGN_ENTITLEMENTS = LogicFlow/LogicFlow.entitlements;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -708,6 +717,7 @@
 				MARKETING_VERSION = 1.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = de.unsou.LogicFlow;
 				INFOPLIST_FILE = "LogicFlow/LogicFlow-Info.plist";
+				CODE_SIGN_ENTITLEMENTS = LogicFlow/LogicFlow.entitlements;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -1044,6 +1054,25 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		C30000012F7D0001000D9987 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.6.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		C30000022F7D0001000D9987 /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C30000012F7D0001000D9987 /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 008062602F7CE690000D9987 /* Project object */;
 }
