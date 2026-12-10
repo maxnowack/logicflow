@@ -6,10 +6,9 @@ satisfies are in `docs/ARCHITECTURE_PRINCIPLES.md` §"Release and
 versioning". A release is performed by following this document, and a step
 it lacks is added in the release that needed it.
 
-LogicFlow has not been released yet. There is no signed, notarized build
-and no download; users build from source (`README.md`). Releases are
-distributed outside the Mac App Store as Developer ID-signed, notarized
-builds (ADR 0007).
+Releases are distributed outside the Mac App Store as Developer ID-signed,
+notarized DMGs attached to a GitHub release (ADR 0007). The first was
+1.0.0 on 2026-12-10.
 
 ## Versioning
 
@@ -32,17 +31,35 @@ summary and diff before it is pushed.
 
 ## Release procedure
 
-*(To be written with the first release. It needs: a Developer ID signing
-identity, notarization, signing of the bundled libsigrok and
-libsigrokdecode dylibs and the embedded Python runtime, a DMG and a
-Homebrew cask as distribution channels, and the real fx2lafw firmware
-bundled with its license.)*
+Once per Mac: a **Developer ID Application** certificate of team
+`95ZC649QPM` in the login keychain, `brew install libsigrok
+libsigrokdecode`, and an App Store Connect API key for notarization. The
+maintainer's releases use the Admin key `WS7R9337FC` of issuer
+`a667ee65-1a94-4b6c-a59f-9b56a5f36f21`, whose `.p8` is the login
+keychain's generic password `outloud-app-store-connect-key` (shared with
+Outloud); the IDs are no secrets, the key stays in the keychain.
+
+1. Bump `MARKETING_VERSION` (and `CURRENT_PROJECT_VERSION`) and commit.
+2. Run, holding the machine's build lock:
+   `ASC_KEY_ID=WS7R9337FC ASC_ISSUER_ID=a667ee65-1a94-4b6c-a59f-9b56a5f36f21 ASC_KEY_KEYCHAIN_ITEM=outloud-app-store-connect-key scripts/release.sh <output dir>`.
+   It builds the Release configuration signed with Developer ID and the
+   hardened runtime (the helper's bundled libraries, Python, firmware and
+   decoders included, `scripts/bundle-helper-runtime.sh`), packs
+   `LogicFlow-<version>.dmg`, signs, notarizes and staples it, checks it
+   with Gatekeeper and writes its SHA-256 next to it.
+3. Tag the release commit `v<version>`, push the branch and the tag.
+4. `gh release create v<version> <dmg> <dmg>.sha256 --title "LogicFlow
+   <version>" --notes-file <notes>`; the notes say what changed and what
+   is not verified on hardware.
+
+A Homebrew cask is not offered yet.
 
 ## Rollback procedure
 
-*(To be written with the first release: re-publishing the previous build.
-Session files stay readable by the previous version as long as format
-changes are additive.)*
+Mark the faulty GitHub release as a pre-release (or delete its DMG) so
+the previous release is "Latest" again, and say why in its notes. Session
+files stay readable by the previous version as long as format changes are
+additive. A fix ships as a new patch version; a tag is never moved.
 
 ## Release checklist
 
