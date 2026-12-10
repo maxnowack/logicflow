@@ -50,7 +50,7 @@ A logic analyzer records the digital signals on a circuit's pins (high or low) m
 |---|---|---|
 | Hardware driver | libsigrok | libsigrok (same driver, same fx2lafw firmware) |
 | Interface | Qt cross-platform UI / command line | Native SwiftUI and AppKit |
-| Installation | Build from source, Homebrew or unofficial bundles | One Mac app with libsigrok bundled inside |
+| Installation | Build from source, Homebrew or unofficial bundles | One signed, notarized Mac app with libsigrok, decoders and firmware inside |
 | Apple Silicon | Depends on the build | Native |
 | Device scope | Hundreds of devices, generic settings | One device family, tuned defaults |
 | Crash isolation | Driver runs inside the app | Driver runs in a separate XPC helper |
@@ -80,7 +80,9 @@ Device access is handled by [libsigrok](https://sigrok.org/wiki/Libsigrok), the 
 
 ## Getting started
 
-There is no prebuilt download yet; build LogicFlow from source:
+**Download:** get `LogicFlow-<version>.dmg` from the [latest release](https://github.com/maxnowack/logicflow/releases/latest), open it and drag LogicFlow to Applications. It is signed and notarized, and libsigrok, the protocol decoders and the analyzer firmware are inside — nothing else to install. Connect your analyzer, wait for **Ready to capture**, set rate and duration, and press **Capture** (⌘K).
+
+**Build from source** instead:
 
 1. Install Xcode and the sigrok libraries, which are bundled into the app at build time:
 
