@@ -304,6 +304,20 @@ private actor ScriptedAcquisitionService: AcquisitionServing {
         return DecodeResult(annotations: [DecoderAnnotation(id: UUID(), decoderID: request.decoderID, title: "TEST", detail: "Scripted annotation", startSample: 1, endSample: 4, laneTitle: "TEST")], truncated: false)
     }
 
+    func openDecodeStream(request: DecodeRequest) async throws -> String {
+        _ = request
+        return "stream"
+    }
+
+    func feedDecodeStream(id: String, samples: [UInt16], unitSize: Int) async throws -> DecodeResult {
+        _ = (id, samples, unitSize)
+        return DecodeResult(annotations: [], truncated: false)
+    }
+
+    func closeDecodeStream(id: String) async {
+        _ = id
+    }
+
     func exportCapture(session: CaptureSession, exportConfig: ExportConfiguration, destinationURL: URL) async throws -> ExportResult {
         try ExportService().export(session: session, configuration: exportConfig, to: destinationURL)
     }
@@ -371,6 +385,20 @@ private struct FailingScanService: AcquisitionServing {
     func decode(session: CaptureSession, request: DecodeRequest) async throws -> DecodeResult {
         _ = (session, request)
         return DecodeResult(annotations: [], truncated: false)
+    }
+
+    func openDecodeStream(request: DecodeRequest) async throws -> String {
+        _ = request
+        return "stream"
+    }
+
+    func feedDecodeStream(id: String, samples: [UInt16], unitSize: Int) async throws -> DecodeResult {
+        _ = (id, samples, unitSize)
+        return DecodeResult(annotations: [], truncated: false)
+    }
+
+    func closeDecodeStream(id: String) async {
+        _ = id
     }
 
     func exportCapture(session: CaptureSession, exportConfig: ExportConfiguration, destinationURL: URL) async throws -> ExportResult {

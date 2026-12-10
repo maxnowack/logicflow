@@ -38,6 +38,12 @@ final class AppModel: ObservableObject {
     }
     /// Decodes the current capture looks like it carries, from `ProtocolDetector`.
     @Published var protocolSuggestions: [ProtocolSuggestion] = []
+    /// Record until the user stops (or the stop condition matches), up to the sample budget.
+    @Published var recordsUntilStopped = false
+    /// Ends the next captures early when their live decode matches.
+    @Published var captureStopCondition: CaptureStopCondition?
+    /// The match that ended the last capture, revealed once it is complete.
+    var matchedStopRange: Range<Int>?
     /// Sessions whose suggestions the user dismissed.
     @Published var dismissedSuggestionSessionIDs: Set<UUID> = []
     var protocolDetectionTask: Task<Void, Never>?
@@ -91,7 +97,7 @@ final class AppModel: ObservableObject {
 
     weak var undoManager: UndoManager?
 
-    private let service: AcquisitionServing
+    let service: AcquisitionServing
     private let documentStore: SessionDocumentStore
     private var currentCaptureSummary: CaptureSessionSummary?
     private var statusMessageTask: Task<Void, Never>?
@@ -317,7 +323,13 @@ final class AppModel: ObservableObject {
         if clamped != captureConfiguration {
             captureConfiguration = clamped
         }
-        let config = clamped
+        var config = clamped
+        if recordsUntilStopped {
+            // The budget: as many samples as one capture may hold in memory.
+            config.captureLimit = CaptureLimit(mode: .sampleCount, value: CaptureConfiguration.maximumSampleCount)
+        }
+        matchedStopRange = nil
+        var liveDecode: LiveDecodeRun?
 
         transition(to: .armingCapture)
         captureProgress = 0
@@ -351,6 +363,7 @@ final class AppModel: ObservableObject {
             currentSession = session
             isWaitingForTrigger = summary.configuration.trigger.isEdgeTrigger
 
+            liveDecode = await startLiveDecode(for: session)
             transition(to: .capturing)
 
             let stream = try await service.subscribeToCaptureStream(sessionID: summary.id)
@@ -363,6 +376,7 @@ final class AppModel: ObservableObject {
                     captureProgress = progress
                 case .logicChunk(let chunk):
                     currentSession?.samples.append(contentsOf: chunk.samples)
+                    liveDecode?.continuation.yield(chunk.samples)
                 case .triggerObserved(let sampleIndex):
                     currentSession?.triggerSampleIndex = sampleIndex
                     isWaitingForTrigger = false
@@ -372,9 +386,12 @@ final class AppModel: ObservableObject {
                 }
             }
 
+            await finishLiveDecode(liveDecode)
             finalizeCurrentSession(source: .liveCapture)
             transition(to: .captureComplete)
+            revealStopMatch()
         } catch {
+            await finishLiveDecode(liveDecode)
             finalizeCurrentSession(source: .liveCapture)
             handle(error: error, fatal: false)
         }
@@ -704,6 +721,25 @@ final class AppModel: ObservableObject {
         session.cursorSamples.sort()
         currentSession = session
         markDirty()
+    }
+
+    /// Draws annotations of a live decode in the waveform while the capture still runs.
+    func showLiveAnnotations(_ annotations: [DecoderAnnotation], sessionID: UUID) {
+        guard !annotations.isEmpty, var session = currentSession, session.id == sessionID else { return }
+        session.annotations.append(contentsOf: annotations)
+        currentSession = session
+    }
+
+    /// Replaces the decoded data of `config` and the decoders stacked on it.
+    func storeDecodedData(_ annotations: [DecoderAnnotation], for config: DecoderConfiguration, sessionID: UUID) {
+        guard var session = currentSession, session.id == sessionID else { return }
+        let replaced = Set(config.decoderIDs)
+        session.annotations.removeAll { replaced.contains($0.decoderID) }
+        session.annotations.append(contentsOf: annotations)
+        session.annotations.sort { $0.startSample < $1.startSample }
+        session.activeDecoders.removeAll { $0.decoderID == config.decoderID }
+        session.activeDecoders.append(config)
+        currentSession = session
     }
 
     func updateSelection(range: ClosedRange<Int>?) {

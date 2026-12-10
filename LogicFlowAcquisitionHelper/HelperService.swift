@@ -7,6 +7,10 @@ final class HelperService: NSObject, AcquisitionXPCProtocol {
     private let engine = HelperMockEngine()
     /// libsigrokdecode embeds one Python interpreter; every decoder call runs on this queue.
     private let decodeQueue = DispatchQueue(label: "de.unsou.LogicFlow.decode", qos: .userInitiated)
+    /// Decodes fed while a capture runs, by stream ID, oldest first; used on `decodeQueue` only.
+    private var decodeStreams: [(id: String, stream: LFDDecodeStream, request: DecodeRequest)] = []
+    /// Streams kept open at once; an app that never closes one cannot pile up decoder sessions.
+    private static let decodeStreamLimit = 4
     private lazy var decodeBridge: SigrokDecodeBridge = {
         let bundle = Bundle.main
         let frameworks = bundle.privateFrameworksPath
@@ -145,8 +149,10 @@ final class HelperService: NSObject, AcquisitionXPCProtocol {
             }
 
             let summary = engine.startCapture(config: config)
+            let start = engine.captureEvents(for: summary)
             captureStreams[summary.id] = HelperCaptureStreamState(
-                pendingEvents: engine.captureEvents(for: summary),
+                pendingEvents: start.events,
+                demoChunks: start.chunks,
                 isTerminal: false,
                 terminalError: nil
             )
@@ -187,11 +193,24 @@ final class HelperService: NSObject, AcquisitionXPCProtocol {
             return
         }
 
+        // A demo capture makes its next chunks now; it ends once every sample was sent.
+        if var source = stream.demoChunks, !stream.isTerminal {
+            while stream.pendingEvents.count < 4, let next = source.nextChunk() {
+                stream.pendingEvents.append(.logicChunk(next.chunk))
+                stream.pendingEvents.append(.progress(next.progress))
+            }
+            if source.isExhausted {
+                stream.pendingEvents.append(.captureEnded)
+                stream.demoChunks = nil
+            } else {
+                stream.demoChunks = source
+            }
+        }
         let batchCount = min(stream.pendingEvents.count, 4)
         let events = Array(stream.pendingEvents.prefix(batchCount))
         stream.pendingEvents.removeFirst(batchCount)
         let finishedByEvents = events.contains(.captureEnded)
-        let isTerminal = stream.pendingEvents.isEmpty || stream.isTerminal || finishedByEvents
+        let isTerminal = (stream.pendingEvents.isEmpty && stream.demoChunks == nil) || stream.isTerminal || finishedByEvents
         let response = CaptureEventPollResponse(
             events: events,
             isTerminal: isTerminal,
@@ -212,6 +231,7 @@ final class HelperService: NSObject, AcquisitionXPCProtocol {
         if let uuid = UUID(uuidString: sessionID) {
             bridge.stopCapture(withID: sessionID)
             if var stream = captureStreams[uuid] {
+                stream.demoChunks = nil
                 stream.pendingEvents.append(.captureEnded)
                 stream.isTerminal = true
                 captureStreams[uuid] = stream
@@ -245,17 +265,8 @@ final class HelperService: NSObject, AcquisitionXPCProtocol {
         decodeQueue.async { [self] in
             do {
                 let request = try XPCPayloadCodec.decode(DecodeRequest.self, from: requestData)
-                func bridgeOptions(_ options: [String: DecoderOptionValue]) -> [String: Any] {
-                    options.mapValues { value -> Any in
-                        switch value {
-                        case .string(let text): return text
-                        case .integer(let number): return NSNumber(value: number)
-                        case .number(let number): return NSNumber(value: number)
-                        }
-                    }
-                }
-                let options = bridgeOptions(request.options)
-                let stack = (request.stack ?? []).map { ["id": $0.decoderID, "options": bridgeOptions($0.options)] as [String: Any] }
+                let options = Self.bridgeOptions(request.options)
+                let stack = Self.bridgeStack(request)
                 let output = try decodeBridge.decode(
                     withDecoderID: request.decoderID,
                     channels: request.channels.mapValues { NSNumber(value: $0) },
@@ -275,6 +286,75 @@ final class HelperService: NSObject, AcquisitionXPCProtocol {
                 reply(nil, error as NSError)
             }
         }
+    }
+
+    func openDecodeStream(requestData: Data, reply: @escaping (String?, NSError?) -> Void) {
+        decodeQueue.async { [self] in
+            do {
+                let request = try XPCPayloadCodec.decode(DecodeRequest.self, from: requestData)
+                let stack = Self.bridgeStack(request)
+                let stream = try decodeBridge.openStream(
+                    withDecoderID: request.decoderID,
+                    channels: request.channels.mapValues { NSNumber(value: $0) },
+                    options: Self.bridgeOptions(request.options),
+                    visibleRows: request.visibleRows,
+                    stack: stack.isEmpty ? nil : stack,
+                    sampleRateHz: UInt64(max(request.sampleRateHz, 1)),
+                    unitSize: request.unitSize,
+                    annotationLimit: request.annotationLimit
+                )
+                let id = UUID().uuidString
+                decodeStreams.append((id, stream, request))
+                if decodeStreams.count > Self.decodeStreamLimit {
+                    decodeStreams.removeFirst(decodeStreams.count - Self.decodeStreamLimit)
+                }
+                logger.notice("Opened decode stream \(request.decoderID, privacy: .public)")
+                reply(id, nil)
+            } catch {
+                logger.error("Opening a decode stream failed: \(String(describing: error), privacy: .public)")
+                reply(nil, error as NSError)
+            }
+        }
+    }
+
+    func feedDecodeStream(streamID: String, samples: Data, reply: @escaping (Data?, NSError?) -> Void) {
+        decodeQueue.async { [self] in
+            guard let entry = decodeStreams.first(where: { $0.id == streamID }) else {
+                reply(nil, NSError(domain: "LogicFlowAcquisitionHelper.Decode", code: 13, userInfo: [
+                    NSLocalizedDescriptionKey: "Decoding while capturing stopped",
+                    "details": "Unknown decode stream \(streamID)"
+                ]))
+                return
+            }
+            do {
+                let annotations = try entry.stream.feedSamples(samples)
+                let result = Self.decodeResult(from: ["annotations": annotations, "truncated": entry.stream.truncated], request: entry.request)
+                reply(try XPCPayloadCodec.encode(result), nil)
+            } catch {
+                reply(nil, error as NSError)
+            }
+        }
+    }
+
+    func closeDecodeStream(streamID: String, reply: @escaping (NSError?) -> Void) {
+        decodeQueue.async { [self] in
+            decodeStreams.removeAll { $0.id == streamID }
+            reply(nil)
+        }
+    }
+
+    private static func bridgeOptions(_ options: [String: DecoderOptionValue]) -> [String: Any] {
+        options.mapValues { value -> Any in
+            switch value {
+            case .string(let text): return text
+            case .integer(let number): return NSNumber(value: number)
+            case .number(let number): return NSNumber(value: number)
+            }
+        }
+    }
+
+    private static func bridgeStack(_ request: DecodeRequest) -> [[String: Any]] {
+        (request.stack ?? []).map { ["id": $0.decoderID, "options": bridgeOptions($0.options)] }
     }
 
     /// `Python.framework/Versions/<x.y>` inside the helper, the interpreter's home.

@@ -452,7 +452,7 @@ enum DecoderChannelRole: String, Codable, CaseIterable, Identifiable, Sendable {
 ///
 /// `channelMap` is the format of the first, simulated decoders; its role names are the
 /// channel IDs of the i2c, spi and uart decoders. `channels` replaces it.
-struct DecoderConfiguration: Codable, Equatable, Sendable {
+nonisolated struct DecoderConfiguration: Codable, Equatable, Sendable {
     var decoderID: String
     var channelMap: [DecoderChannelRole: Int]
     var channels: [String: Int]? = nil
@@ -486,7 +486,7 @@ struct DecoderConfiguration: Codable, Equatable, Sendable {
 
 /// A decoder that reads another decoder's output instead of channels, e.g. `eeprom24xx`
 /// on `i2c`. Saved in session files.
-struct StackedDecoder: Codable, Equatable, Sendable {
+nonisolated struct StackedDecoder: Codable, Equatable, Sendable {
     var decoderID: String
     var options: [String: DecoderOptionValue]? = nil
 }

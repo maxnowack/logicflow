@@ -95,6 +95,12 @@ No custom animation. Zoom and pan follow the input directly.
 - **Inspector** — sections Analyzer, This Capture (with save state), Captures,
   Decoded Data (count, show/hide), Timing Warnings (warning symbol and text,
   click to show), Last Export, Demo scenario (demo build only).
+- **Capture end popover** — *Ends…* button in the capture strip (filled
+  stop symbol while anything but "after the duration" is set; accessibility
+  label "When the capture ends", value the summary): Record radio group
+  (For the duration / Until stopped, with the budget), toggle "Stop early
+  on decoded data", then Protocol, When (Data matches / Write to address /
+  Any decoder warning) and the value field.
 - **Protocol suggestion bar** — under the capture strip: "Looks like", one
   small bordered button per suggestion (play symbol and title, accessibility
   label "Decode <title>"), × to hide; disabled while decoding.

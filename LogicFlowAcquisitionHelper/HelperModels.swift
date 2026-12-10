@@ -293,6 +293,8 @@ struct RealHardwareCapturePlan {
 
 struct HelperCaptureStreamState {
     var pendingEvents: [CaptureEvent]
+    /// Demo chunks still to come, made as they are polled; nil for a real capture.
+    var demoChunks: HelperDemoChunkSource? = nil
     var isTerminal: Bool
     var terminalError: UserPresentableError?
 }

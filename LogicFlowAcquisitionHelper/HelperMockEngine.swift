@@ -65,25 +65,18 @@ final class HelperMockEngine {
         )
     }
 
-    func captureEvents(for summary: CaptureSessionSummary, scenario: MockDeviceScenario = .readyDevice) -> [CaptureEvent] {
-        let chunks = Self.generateChunks(configuration: summary.configuration)
+    /// The events a demo capture starts with, and the source of its chunks. The chunks are
+    /// made on demand: a capture until stopped can ask for 100 million samples.
+    func captureEvents(for summary: CaptureSessionSummary) -> (events: [CaptureEvent], chunks: HelperDemoChunkSource) {
+        let configuration = summary.configuration
+        let source = HelperDemoChunkSource(configuration: configuration, total: Self.sampleCount(for: configuration))
         var events: [CaptureEvent] = [
-            .header(channelCount: summary.configuration.channelCount, sampleRateHz: summary.configuration.sampleRateMHz * 1_000_000)
+            .header(channelCount: configuration.channelCount, sampleRateHz: configuration.sampleRateMHz * 1_000_000)
         ]
-        if let triggerIndex = Self.firstTriggerMatch(summary.configuration.trigger, in: chunks.flatMap(\.samples)) {
+        if let triggerIndex = Self.firstTriggerMatch(configuration.trigger, in: source.pattern) {
             events.append(.triggerObserved(sampleIndex: triggerIndex))
         }
-
-        for (index, chunk) in chunks.enumerated() {
-            events.append(.logicChunk(chunk))
-            events.append(.progress(Double(index + 1) / Double(chunks.count)))
-        }
-
-        if scenario != .disconnectDuringCapture {
-            events.append(.captureEnded)
-        }
-
-        return events
+        return (events, source)
     }
 
     /// First sample, after the first tenth of the capture, where an edge trigger fires.
@@ -148,30 +141,6 @@ final class HelperMockEngine {
         return ExportResult(destinationURL: url, byteCount: data.count, format: config.format)
     }
 
-    private static func generateChunks(configuration: CaptureConfiguration) -> [LogicChunk] {
-        let samples = DemoSignalGenerator.samples(count: sampleCount(for: configuration), channelCount: configuration.channelCount, sampleRateHz: configuration.sampleRateMHz * 1_000_000)
-        let chunkSize = 512
-        let sampleRateHz = configuration.sampleRateMHz * 1_000_000
-        var chunks: [LogicChunk] = []
-        var index = 0
-
-        while index < samples.count {
-            let end = min(index + chunkSize, samples.count)
-            let chunkSamples = Array(samples[index..<end])
-            chunks.append(LogicChunk(
-                startSampleIndex: index,
-                sampleCount: chunkSamples.count,
-                unitSize: configuration.channelCount > 8 ? 2 : 1,
-                channelCount: configuration.channelCount,
-                sampleRateHz: sampleRateHz,
-                samples: chunkSamples
-            ))
-            index = end
-        }
-
-        return chunks
-    }
-
     private static func sampleCount(for configuration: CaptureConfiguration) -> Int {
         switch configuration.captureLimit.mode {
         case .durationMilliseconds:
@@ -181,4 +150,43 @@ final class HelperMockEngine {
         }
     }
 
+}
+
+/// Demo samples chunk by chunk: the signal is generated once up to `patternLength` and
+/// repeated, so memory stays bounded however long the capture.
+struct HelperDemoChunkSource {
+    static let chunkSize = 512
+    /// Samples generated before the demo signal repeats (128 ms at 8 MHz).
+    static let patternLength = 1 << 20
+
+    let configuration: CaptureConfiguration
+    let total: Int
+    let pattern: [UInt16]
+    private var next = 0
+
+    init(configuration: CaptureConfiguration, total: Int) {
+        self.configuration = configuration
+        self.total = total
+        pattern = DemoSignalGenerator.samples(count: min(total, Self.patternLength), channelCount: configuration.channelCount,
+                                              sampleRateHz: configuration.sampleRateMHz * 1_000_000)
+    }
+
+    var isExhausted: Bool { next >= total }
+
+    /// The next chunk and the progress it brings, or nil when every sample was sent.
+    mutating func nextChunk() -> (chunk: LogicChunk, progress: Double)? {
+        guard next < total, !pattern.isEmpty else { return nil }
+        let start = next
+        let end = min(start + Self.chunkSize, total)
+        next = end
+        let chunk = LogicChunk(
+            startSampleIndex: start,
+            sampleCount: end - start,
+            unitSize: configuration.channelCount > 8 ? 2 : 1,
+            channelCount: configuration.channelCount,
+            sampleRateHz: configuration.sampleRateMHz * 1_000_000,
+            samples: (start..<end).map { pattern[$0 % pattern.count] }
+        )
+        return (chunk, Double(end) / Double(total))
+    }
 }

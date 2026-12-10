@@ -90,6 +90,16 @@ exposing sigrok's internals (ADR 0004).
   shorter capture to decode the rest.
 - A decoder that cannot run on the mapping is a usage error: it explains
   the fix and never blocks capturing.
+- *Ends…* in the capture strip: record for the duration or **until
+  stopped** (at most 100 million samples, the in-memory budget), and
+  optionally **stop early on decoded data** — a protocol decoded in an
+  earlier capture is decoded while capturing, and the capture stops at the
+  first transaction that matches the Find syntax, the first write to an
+  I2C address, or the first decoder warning. The match is centered and
+  selected, the status line says where, and the live annotations become
+  the capture's decoded data. Without a decoded protocol the option is off
+  and says why; a helper that cannot decode while capturing leaves the
+  capture running as usual and says so. Not verified on hardware.
 - Decoders that read another decoder's output instead of channels (an
   EEPROM, an RTC, a sensor on I2C; about 60) are not listed on their own:
   the sheet's *On Top* picker offers those that read the selected

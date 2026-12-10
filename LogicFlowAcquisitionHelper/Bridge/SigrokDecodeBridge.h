@@ -7,6 +7,17 @@ NS_ASSUME_NONNULL_BEGIN
 /// libsigrokdecode and glib are loaded with dlopen, like libsigrok (ADR 0003). The class
 /// is not thread-safe: libsigrokdecode embeds one Python interpreter, so callers
 /// serialize every call.
+/// One libsigrokdecode session kept open across parts of a capture. Owned by the caller;
+/// the session and its decoders are freed when the stream is released. Use it from one
+/// thread at a time, like the bridge.
+@interface LFDDecodeStream : NSObject
+/// True once the stream stopped keeping annotations at its limit.
+@property (nonatomic, readonly) BOOL truncated;
+/// Decodes the next samples, numbered on from the previous part, and returns the
+/// annotations they completed ([{decoder, start, end, row, rowDesc, class, texts}]).
+- (nullable NSArray<NSDictionary *> *)feedSamples:(NSData *)samples error:(NSError * _Nullable * _Nullable)error;
+@end
+
 @interface SigrokDecodeBridge : NSObject
 
 /// The loaded library, or nil when libsigrokdecode is unavailable.
@@ -38,6 +49,18 @@ NS_ASSUME_NONNULL_BEGIN
                                       unitSize:(NSInteger)unitSize
                                annotationLimit:(NSInteger)annotationLimit
                                          error:(NSError * _Nullable * _Nullable)error;
+
+/// Opens a decode that is fed in parts, for decoding while capturing. Parameters as for
+/// -decodeWithDecoderID:…; `annotationLimit` covers the whole stream.
+- (nullable LFDDecodeStream *)openStreamWithDecoderID:(NSString *)decoderID
+                                             channels:(NSDictionary<NSString *, NSNumber *> *)channels
+                                              options:(NSDictionary<NSString *, id> *)options
+                                          visibleRows:(nullable NSArray<NSString *> *)visibleRows
+                                                stack:(nullable NSArray<NSDictionary *> *)stack
+                                         sampleRateHz:(unsigned long long)sampleRateHz
+                                             unitSize:(NSInteger)unitSize
+                                      annotationLimit:(NSInteger)annotationLimit
+                                                error:(NSError * _Nullable * _Nullable)error;
 
 @end
 

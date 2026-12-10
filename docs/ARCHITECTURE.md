@@ -113,7 +113,11 @@ request may carry `stack` (decoders run on top of this one, bottom first,
 with display name and options; the helper links them with
 `srd_inst_stack`), each annotation names the decoder that produced it,
 and the catalog lists each decoder's `inputs` and `outputs` — all
-optional, so a 1.0 helper or app ignores them. The app adds
+optional, so a 1.0 helper or app ignores them. Decoding while capturing
+uses `openDecodeStream` / `feedDecodeStream` / `closeDecodeStream`: one
+libsigrokdecode session per stream stays open in the helper (at most four)
+and each feed answers with the annotations it completed; the app judges
+its stop condition on them (`LiveDecodeMonitor`, ADR 0009). The app adds
 its own annotations after a decode — timing findings from `TimingCheck`,
 class `lf-timing-warning` or `lf-timing-info` — to the same decoder, so
 they are saved and replaced with it, while protocol detection

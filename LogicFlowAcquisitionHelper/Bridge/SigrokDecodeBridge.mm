@@ -158,6 +158,8 @@ struct LFDDecodeContext {
     NSString *baseDecoderID;
     NSSet<NSString *> *visibleRows;
     NSInteger limit;
+    /// Annotations kept so far, across every feed of a stream.
+    NSInteger count;
     BOOL truncated;
 };
 
@@ -180,7 +182,7 @@ static void LFDAnnotationCallback(struct srd_proto_data *pdata, void *cb_data) {
     if ([decoderID isEqualToString:context->baseDecoderID] && context->visibleRows != nil && ![context->visibleRows containsObject:row]) {
         return;
     }
-    if ((NSInteger)context->annotations.count >= context->limit) {
+    if (context->count >= context->limit) {
         context->truncated = YES;
         return;
     }
@@ -194,6 +196,7 @@ static void LFDAnnotationCallback(struct srd_proto_data *pdata, void *cb_data) {
     if (texts.count == 0) {
         return;
     }
+    context->count += 1;
     [context->annotations addObject:@{
         @"start": @(pdata->start_sample),
         @"end": @(pdata->end_sample),
@@ -224,6 +227,77 @@ static int LFDLogCallback(void *cb_data, int loglevel, const char *format, va_li
     }
     return SRD_OK;
 }
+
+@interface SigrokDecodeBridge ()
+- (NSError *)errorWithCode:(NSInteger)code message:(NSString *)message details:(nullable NSString *)details;
+@end
+
+@implementation LFDDecodeStream {
+@public
+    SigrokDecodeBridge *_bridge;
+    struct srd_session *_session;
+    LFDDecodeContext *_context;
+    GHashTable *_optionTable;
+    std::vector<GHashTable *> _stackedOptionTables;
+    GHashTable *_channelTable;
+    uint64_t _unitSize;
+    /// Samples sent so far; libsigrokdecode numbers samples from the start of the stream.
+    uint64_t _sent;
+    srd_session_send_fn _session_send;
+    srd_session_destroy_fn _session_destroy;
+    g_hash_table_destroy_fn _hash_destroy;
+    srd_strerror_fn _strerror;
+}
+
+- (BOOL)truncated {
+    return _context != NULL && _context->truncated;
+}
+
+- (NSArray<NSDictionary *> *)feedSamples:(NSData *)samples error:(NSError **)error {
+    if (_session == NULL || _context == NULL || samples.length % _unitSize != 0) {
+        if (error != NULL) {
+            *error = [_bridge errorWithCode:4 message:@"The capture could not be decoded" details:@"Invalid samples for this stream"];
+        }
+        return nil;
+    }
+    LFDLogBuffer = [NSMutableString string];
+    LFDScopeExit clearLog([]() { LFDLogBuffer = nil; });
+    const uint8_t *bytes = (const uint8_t *)samples.bytes;
+    uint64_t sampleCount = samples.length / _unitSize;
+    const uint64_t chunkSamples = 1 << 20;
+    for (uint64_t start = 0; start < sampleCount && !_context->truncated; start += chunkSamples) {
+        uint64_t end = MIN(start + chunkSamples, sampleCount);
+        int result = _session_send(_session, _sent + start, _sent + end, bytes + start * _unitSize, (end - start) * _unitSize, _unitSize);
+        if (result != SRD_OK) {
+            NSString *details = LFDLogBuffer.length > 0 ? [LFDLogBuffer copy]
+                : [NSString stringWithFormat:@"srd_session_send: %s", _strerror != NULL ? _strerror(result) : "error"];
+            if (error != NULL) {
+                *error = [_bridge errorWithCode:10 message:@"The decoder stopped on this signal" details:details];
+            }
+            return nil;
+        }
+    }
+    _sent += sampleCount;
+    NSArray<NSDictionary *> *annotations = [_context->annotations copy];
+    [_context->annotations removeAllObjects];
+    return annotations;
+}
+
+- (void)dealloc {
+    if (_session != NULL) {
+        _session_destroy(_session);
+    }
+    if (_hash_destroy != NULL) {
+        _hash_destroy(_optionTable);
+        for (GHashTable *table : _stackedOptionTables) {
+            _hash_destroy(table);
+        }
+        _hash_destroy(_channelTable);
+    }
+    delete _context;
+}
+
+@end
 
 @implementation SigrokDecodeBridge {
     void *_decodeHandle;
@@ -550,6 +624,31 @@ static NSArray<NSDictionary *> *LFDChannels(LFDGSList *list) {
                              unitSize:(NSInteger)unitSize
                       annotationLimit:(NSInteger)annotationLimit
                                 error:(NSError **)error {
+    if (unitSize < 1 || unitSize > 2 || samples.length % (NSUInteger)unitSize != 0) {
+        if (error != NULL) {
+            *error = [self errorWithCode:4 message:@"The capture could not be decoded" details:@"Invalid sample unit size"];
+        }
+        return nil;
+    }
+    LFDDecodeStream *stream = [self openStreamWithDecoderID:decoderID channels:channels options:options visibleRows:visibleRows
+                                                      stack:stack sampleRateHz:sampleRateHz unitSize:unitSize
+                                            annotationLimit:annotationLimit error:error];
+    NSArray<NSDictionary *> *annotations = [stream feedSamples:samples error:error];
+    if (annotations == nil) {
+        return nil;
+    }
+    return @{@"annotations": annotations, @"truncated": @(stream.truncated)};
+}
+
+- (LFDDecodeStream *)openStreamWithDecoderID:(NSString *)decoderID
+                                    channels:(NSDictionary<NSString *, NSNumber *> *)channels
+                                     options:(NSDictionary<NSString *, id> *)options
+                                 visibleRows:(NSArray<NSString *> *)visibleRows
+                                       stack:(NSArray<NSDictionary *> *)stack
+                                sampleRateHz:(unsigned long long)sampleRateHz
+                                    unitSize:(NSInteger)unitSize
+                             annotationLimit:(NSInteger)annotationLimit
+                                       error:(NSError **)error {
     if (![self ensureInitialized]) {
         if (error != NULL) {
             *error = [self errorWithCode:1 message:@"Protocol decoding is unavailable" details:_unavailableReason];
@@ -596,7 +695,7 @@ static NSArray<NSDictionary *> *LFDChannels(LFDGSList *list) {
         }
         return nil;
     }
-    if (unitSize < 1 || unitSize > 2 || samples.length % (NSUInteger)unitSize != 0) {
+    if (unitSize < 1 || unitSize > 2) {
         if (error != NULL) {
             *error = [self errorWithCode:4 message:@"The capture could not be decoded" details:@"Invalid sample unit size"];
         }
@@ -627,7 +726,14 @@ static NSArray<NSDictionary *> *LFDChannels(LFDGSList *list) {
     std::vector<GHashTable *> stackedOptionTables;
     GHashTable *channelTable = hash_new(str_hash, str_equal, g_free_ptr, (LFDGDestroyNotify)variant_unref);
     struct srd_session *session = NULL;
+    LFDDecodeContext *context = new LFDDecodeContext();
+    // Everything above belongs to the stream once it opens; until then it is freed here.
+    BOOL handedOver = NO;
     LFDScopeExit cleanup([&]() {
+        LFDLogBuffer = nil;
+        if (handedOver) {
+            return;
+        }
         if (session != NULL) {
             session_destroy(session);
         }
@@ -636,7 +742,7 @@ static NSArray<NSDictionary *> *LFDChannels(LFDGSList *list) {
             hash_destroy(table);
         }
         hash_destroy(channelTable);
-        LFDLogBuffer = nil;
+        delete context;
     });
     LFDLogBuffer = [NSMutableString string];
 
@@ -694,14 +800,14 @@ static NSArray<NSDictionary *> *LFDChannels(LFDGSList *list) {
     // The samplerate is applied to the instances that exist when it is set.
     metadata_set(session, SRD_CONF_SAMPLERATE, new_uint64(sampleRateHz));
 
-    LFDDecodeContext context;
-    context.annotations = [NSMutableArray array];
-    context.tables = tables;
-    context.baseDecoderID = decoderID;
-    context.visibleRows = visibleRows != nil ? [NSSet setWithArray:visibleRows] : nil;
-    context.limit = MAX(annotationLimit, 1);
-    context.truncated = NO;
-    callback_add(session, SRD_OUTPUT_ANN, LFDAnnotationCallback, &context);
+    context->annotations = [NSMutableArray array];
+    context->tables = tables;
+    context->baseDecoderID = decoderID;
+    context->visibleRows = visibleRows != nil ? [NSSet setWithArray:visibleRows] : nil;
+    context->limit = MAX(annotationLimit, 1);
+    context->count = 0;
+    context->truncated = NO;
+    callback_add(session, SRD_OUTPUT_ANN, LFDAnnotationCallback, context);
 
     result = session_start(session);
     if (result != SRD_OK) {
@@ -711,23 +817,20 @@ static NSArray<NSDictionary *> *LFDChannels(LFDGSList *list) {
         return nil;
     }
 
-    const uint8_t *bytes = (const uint8_t *)samples.bytes;
-    uint64_t sampleCount = samples.length / (NSUInteger)unitSize;
-    const uint64_t chunkSamples = 1 << 20;
-    for (uint64_t start = 0; start < sampleCount && !context.truncated; start += chunkSamples) {
-        uint64_t end = MIN(start + chunkSamples, sampleCount);
-        result = session_send(session, start, end, bytes + start * (uint64_t)unitSize, (end - start) * (uint64_t)unitSize, (uint64_t)unitSize);
-        if (result != SRD_OK) {
-            NSString *details = LFDLogBuffer.length > 0 ? [LFDLogBuffer copy]
-                : [NSString stringWithFormat:@"srd_session_send: %s", strerror_fn != NULL ? strerror_fn(result) : "error"];
-            if (error != NULL) {
-                *error = [self errorWithCode:10 message:@"The decoder stopped on this signal" details:details];
-            }
-            return nil;
-        }
-    }
-
-    return @{@"annotations": [context.annotations copy], @"truncated": @(context.truncated)};
+    LFDDecodeStream *stream = [[LFDDecodeStream alloc] init];
+    stream->_bridge = self;
+    stream->_session = session;
+    stream->_context = context;
+    stream->_optionTable = optionTable;
+    stream->_stackedOptionTables = stackedOptionTables;
+    stream->_channelTable = channelTable;
+    stream->_unitSize = (uint64_t)unitSize;
+    stream->_session_send = session_send;
+    stream->_session_destroy = session_destroy;
+    stream->_hash_destroy = hash_destroy;
+    stream->_strerror = strerror_fn;
+    handedOver = YES;
+    return stream;
 }
 
 @end

@@ -92,6 +92,135 @@ private struct ProtocolSuggestionBar: View {
     }
 }
 
+// MARK: - Capture end
+
+/// When a capture ends: after the duration or when stopped, and early when its live decode
+/// matches. Its label never changes width; the state is in its symbol and help text.
+private struct CaptureEndButton: View {
+    @ObservedObject var model: AppModel
+    @State private var isPresented = false
+
+    var body: some View {
+        Button {
+            isPresented.toggle()
+        } label: {
+            Label("Ends…", systemImage: model.captureStopCondition?.isComplete == true || model.recordsUntilStopped ? "stop.circle.fill" : "stop.circle")
+        }
+        .help("Ends \(model.captureEndSummary.lowercased())")
+        .accessibilityLabel("When the capture ends")
+        .accessibilityValue(model.captureEndSummary)
+        .disabled(model.isBusyCapturing)
+        .popover(isPresented: $isPresented, arrowEdge: .bottom) {
+            CaptureEndSettings(model: model)
+                .padding(16)
+                .frame(width: 340)
+        }
+    }
+}
+
+private struct CaptureEndSettings: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Picker("Record", selection: $model.recordsUntilStopped) {
+                Text("For the duration").tag(false)
+                Text("Until stopped").tag(true)
+            }
+            .pickerStyle(.radioGroup)
+            Text("Until stopped keeps at most \(AppModel.groupedNumber(CaptureConfiguration.maximumSampleCount)) samples, \(budgetDuration) at \(model.captureConfiguration.sampleRateMHz) MHz.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Divider()
+
+            Toggle("Stop early on decoded data", isOn: enabledBinding)
+                .disabled(model.stopConditionDecoders.isEmpty)
+            if model.stopConditionDecoders.isEmpty {
+                Text("Decode a capture first; its protocol is then decoded while capturing.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if let condition = model.captureStopCondition {
+                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
+                    GridRow {
+                        Text("Protocol")
+                        Picker("Protocol", selection: decoderBinding) {
+                            ForEach(model.stopConditionDecoders, id: \.decoderID) { config in
+                                Text(model.decoderName(config.decoderID)).tag(config.decoderID)
+                            }
+                        }
+                        .labelsHidden()
+                    }
+                    GridRow {
+                        Text("When")
+                        Picker("When", selection: kindBinding) {
+                            ForEach(CaptureStopCondition.Kind.allCases) { kind in
+                                Text(kind.title).tag(kind)
+                            }
+                        }
+                        .labelsHidden()
+                    }
+                    if condition.kind != .decoderWarning {
+                        GridRow {
+                            Text(condition.kind == .writeToAddress ? "Address" : "Data")
+                            TextField(condition.kind == .writeToAddress ? "50 or 0x50" : "Hello, 9F 00 or addr:0x48", text: valueBinding)
+                                .textFieldStyle(.roundedBorder)
+                                .accessibilityLabel(condition.kind == .writeToAddress ? "Stop address" : "Stop data")
+                        }
+                    }
+                }
+                Text("The protocol is decoded while capturing; the capture stops at the first match and shows it centered.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var budgetDuration: String {
+        TimingCheck.formatDuration(Double(CaptureConfiguration.maximumSampleCount) / Double(max(model.captureConfiguration.sampleRateMHz, 1) * 1_000_000))
+    }
+
+    private var enabledBinding: Binding<Bool> {
+        Binding(
+            get: { model.captureStopCondition != nil },
+            set: { isOn in
+                guard isOn, let decoder = model.stopConditionDecoders.first else {
+                    model.captureStopCondition = nil
+                    return
+                }
+                model.captureStopCondition = CaptureStopCondition(decoder: decoder, kind: .matches, value: "")
+            }
+        )
+    }
+
+    private var decoderBinding: Binding<String> {
+        Binding(
+            get: { model.captureStopCondition?.decoder.decoderID ?? "" },
+            set: { decoderID in
+                guard let decoder = model.stopConditionDecoders.first(where: { $0.decoderID == decoderID }) else { return }
+                model.captureStopCondition?.decoder = decoder
+            }
+        )
+    }
+
+    private var kindBinding: Binding<CaptureStopCondition.Kind> {
+        Binding(
+            get: { model.captureStopCondition?.kind ?? .matches },
+            set: { model.captureStopCondition?.kind = $0 }
+        )
+    }
+
+    private var valueBinding: Binding<String> {
+        Binding(
+            get: { model.captureStopCondition?.value ?? "" },
+            set: { model.captureStopCondition?.value = $0 }
+        )
+    }
+}
+
 // MARK: - Capture strip
 
 /// Status on the left, capture settings on the right. Every control keeps its size so
@@ -220,6 +349,8 @@ private struct CaptureStrip: View {
             durationControl
 
             triggerControl
+
+            CaptureEndButton(model: model)
 
             // Always present so the strip never shifts; enabled once there is something to decode.
             Button {

@@ -173,6 +173,48 @@ final class XPCAcquisitionService: AcquisitionServing {
         }
     }
 
+    func openDecodeStream(request decodeRequest: DecodeRequest) async throws -> String {
+        let requestData = try XPCPayloadCodec.encode(decodeRequest)
+        return try await streamRequest { proxy, resume in
+            proxy.openDecodeStream(requestData: requestData) { id, error in
+                resume(id.map(Result.success) ?? .failure(error ?? self.unavailableError()))
+            }
+        }
+    }
+
+    func feedDecodeStream(id: String, samples: [UInt16], unitSize: Int) async throws -> DecodeResult {
+        let packed = DecodeRequest.packedSamples(samples, unitSize: unitSize)
+        let data: Data = try await streamRequest { proxy, resume in
+            proxy.feedDecodeStream(streamID: id, samples: packed) { data, error in
+                resume(data.map(Result.success) ?? .failure(error ?? self.unavailableError()))
+            }
+        }
+        return try XPCPayloadCodec.decode(DecodeResult.self, from: data)
+    }
+
+    func closeDecodeStream(id: String) async {
+        let _: Bool? = try? await streamRequest { proxy, resume in
+            proxy.closeDecodeStream(streamID: id) { _ in resume(.success(true)) }
+        }
+    }
+
+    /// A call whose continuation also resumes when the connection fails: a helper older than
+    /// 1.1 does not know the stream methods, and NSXPC then calls only the error handler.
+    private func streamRequest<T: Sendable>(
+        _ body: @escaping (AcquisitionXPCProtocol, @escaping @Sendable (Result<T, Error>) -> Void) -> Void
+    ) async throws -> T {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<T, Error>) in
+            let once = ResumeOnce(continuation)
+            guard let proxy = connection.remoteObjectProxyWithErrorHandler({ error in
+                once.resume(with: .failure(error))
+            }) as? AcquisitionXPCProtocol else {
+                once.resume(with: .failure(unavailableError()))
+                return
+            }
+            body(proxy) { once.resume(with: $0) }
+        }
+    }
+
     func exportCapture(session: CaptureSession, exportConfig: ExportConfiguration, destinationURL: URL) async throws -> ExportResult {
         let sessionData = try XPCPayloadCodec.encode(session)
         let exportData = try XPCPayloadCodec.encode(exportConfig)
@@ -244,4 +286,22 @@ private struct HelperBridgeStatus: Codable {
     let sigrokAvailable: Bool
     let sigrokdecodeAvailable: Bool
     let backendDescription: String
+}
+
+/// Resumes a continuation the first time only; the reply and the error handler can both fire.
+nonisolated private final class ResumeOnce<T: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<T, Error>?
+
+    init(_ continuation: CheckedContinuation<T, Error>) {
+        self.continuation = continuation
+    }
+
+    func resume(with result: Result<T, Error>) {
+        lock.lock()
+        let pending = continuation
+        continuation = nil
+        lock.unlock()
+        pending?.resume(with: result)
+    }
 }

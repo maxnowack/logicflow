@@ -34,6 +34,17 @@ warnings' inspector section was therefore not seen in the app, since the
 demo signal is on spec. I2C limits are the mode ceilings (400 kHz,
 1 MHz): the intended mode is not knowable from the bus.
 
+Phase 4 done 2026-12-10: stacked decoders (*On Top* in the decoder sheet,
+`srd_inst_stack`) and decoding while capturing with a stop condition and
+"until stopped" (ADR 0009). Checked in the demo app: I2C → 24xx EEPROM
+decodes "Page write (addr=10, 2 bytes): 4C 46"; an "until stopped" capture
+stopped on "Hello" with the match centered. Not verified on hardware:
+stop latency and the stop itself. Deviations: one decoder level is offered
+on top (the contract carries a list); the stop condition is "Data matches"
+in the Find syntax, "Write to address" and "Any decoder warning"; both
+demo engines now generate chunks on demand (a capture until stopped asks
+for 100 million samples).
+
 ## Problem
 
 LogicFlow 1.0.0 captures and decodes, but the user still does the

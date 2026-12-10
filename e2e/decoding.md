@@ -26,3 +26,9 @@ Demo build, one completed capture, channels still named D0–D7.
 3. Click the SPI suggestion. **Expect:** SPI decodes with CS#; its "Timing" lane shows "SCK 1 MHz"; no timing warning (the demo is on spec), and "SCK 1 MHz" is not a row in the decoded data.
 4. × on the bar. **Expect:** the bar hides for this capture.
 5. Decode…, I²C with SCL = D1, SDA = D2, *On Top* "24xx I²C EEPROM" (chip generic). **Expect:** 24xx EEPROM lanes under the I²C lanes; searching `write (addr=10` finds "Page write (addr=10, 2 bytes): 4C 46".
+
+## Stopping on decoded data
+
+1. Capture, decode UART on D0 (the suggestion). *Ends…*: **Expect:** "For the duration" selected; "Stop early on decoded data" enabled.
+2. Choose "Until stopped", turn on "Stop early on decoded data", Protocol UART, When "Data matches", Data `Hello`. Capture. **Expect:** the capture ends by itself within seconds; the status says "Stopped on the match at …"; the waveform is centered on the selected "Hello…" bytes in the UART lane; the decoded data lists the line.
+3. Turn the option off, keep "Until stopped", capture, then Stop (⌘.). **Expect:** the capture runs until stopped and keeps the samples.

@@ -15,6 +15,11 @@ protocol AcquisitionServing: Sendable {
     func listAvailableDecoders() async -> [DecoderDescriptor]
     /// Decodes `session` with libsigrokdecode in the helper.
     func decode(session: CaptureSession, request: DecodeRequest) async throws -> DecodeResult
+    /// Opens a decode fed chunk by chunk while capturing; returns the stream ID.
+    func openDecodeStream(request: DecodeRequest) async throws -> String
+    /// Decodes the next samples of a stream; returns the annotations they completed.
+    func feedDecodeStream(id: String, samples: [UInt16], unitSize: Int) async throws -> DecodeResult
+    func closeDecodeStream(id: String) async
     func exportCapture(session: CaptureSession, exportConfig: ExportConfiguration, destinationURL: URL) async throws -> ExportResult
     func loadDemoCapture() async throws -> CaptureSession
     func setScenario(_ scenario: MockDeviceScenario) async
@@ -186,17 +191,32 @@ actor MockAcquisitionService: AcquisitionServing {
             )
         }
 
-        let chunks = Self.generateChunks(configuration: plan.configuration)
+        // A capture until stopped can ask for 100 million samples; the signal is generated
+        // once up to `patternLength` and repeated, chunk by chunk, so memory stays bounded.
+        let configuration = plan.configuration
+        let total = Self.sampleCount(for: configuration)
+        let pattern = DemoSignalGenerator.samples(count: min(total, Self.patternLength), channelCount: configuration.channelCount,
+                                                  sampleRateHz: configuration.sampleRateMHz * 1_000_000)
+        let chunkCount = (total + Self.chunkSize - 1) / Self.chunkSize
         return AsyncThrowingStream { continuation in
             Task {
-                continuation.yield(.header(channelCount: plan.configuration.channelCount, sampleRateHz: plan.configuration.sampleRateMHz * 1_000_000))
+                continuation.yield(.header(channelCount: configuration.channelCount, sampleRateHz: configuration.sampleRateMHz * 1_000_000))
                 try? await Task.sleep(for: .milliseconds(70))
-                let allSamples = chunks.flatMap(\.samples)
-                if let triggerIndex = plan.configuration.trigger.firstMatch(in: allSamples, startingAt: max(allSamples.count / 10, 1)) {
+                if let triggerIndex = configuration.trigger.firstMatch(in: pattern, startingAt: max(pattern.count / 10, 1)) {
                     continuation.yield(.triggerObserved(sampleIndex: triggerIndex))
                 }
 
-                for (index, chunk) in chunks.enumerated() {
+                for index in 0..<chunkCount {
+                    let start = index * Self.chunkSize
+                    let end = min(start + Self.chunkSize, total)
+                    let chunk = LogicChunk(
+                        startSampleIndex: start,
+                        sampleCount: end - start,
+                        unitSize: configuration.channelCount > 8 ? 2 : 1,
+                        channelCount: configuration.channelCount,
+                        sampleRateHz: configuration.sampleRateMHz * 1_000_000,
+                        samples: (start..<end).map { pattern[$0 % pattern.count] }
+                    )
                     if stoppedSessionIDs.contains(sessionID) {
                         continuation.yield(.captureEnded)
                         continuation.finish()
@@ -204,7 +224,7 @@ actor MockAcquisitionService: AcquisitionServing {
                     }
 
                     continuation.yield(.logicChunk(chunk))
-                    continuation.yield(.progress(Double(index + 1) / Double(chunks.count)))
+                    continuation.yield(.progress(Double(index + 1) / Double(chunkCount)))
                     try? await Task.sleep(for: .milliseconds(85))
 
                     if plan.scenario == .disconnectDuringCapture && index == 1 {
@@ -252,6 +272,30 @@ actor MockAcquisitionService: AcquisitionServing {
         DecodeResult(annotations: Self.mockAnnotations(forDecoderID: request.decoderID), truncated: false)
     }
 
+    /// Streams by ID: the decoder and the samples fed so far.
+    private var decodeStreams: [String: (decoderID: String, fed: Int)] = [:]
+
+    func openDecodeStream(request: DecodeRequest) async throws -> String {
+        let id = UUID().uuidString
+        decodeStreams[id] = (request.decoderID, 0)
+        return id
+    }
+
+    func feedDecodeStream(id: String, samples: [UInt16], unitSize: Int) async throws -> DecodeResult {
+        guard let stream = decodeStreams[id] else {
+            throw Self.recoverableError(title: "Decoding while capturing stopped", body: "Capture again to decode live.", diagnostics: "Unknown stream \(id)")
+        }
+        // Test double: the fixed annotations, each once the samples reach its end.
+        let fed = stream.fed + samples.count
+        decodeStreams[id]?.fed = fed
+        let completed = Self.mockAnnotations(forDecoderID: stream.decoderID).filter { $0.endSample >= stream.fed && $0.endSample < fed }
+        return DecodeResult(annotations: completed, truncated: false)
+    }
+
+    func closeDecodeStream(id: String) async {
+        decodeStreams.removeValue(forKey: id)
+    }
+
     func exportCapture(session: CaptureSession, exportConfig: ExportConfiguration, destinationURL: URL) async throws -> ExportResult {
         try ExportService.init().export(session: session, configuration: exportConfig, to: destinationURL)
     }
@@ -276,29 +320,9 @@ actor MockAcquisitionService: AcquisitionServing {
         UserPresentableError(title: title, body: body, primaryAction: "Retry", secondaryAction: "Show Details", diagnostics: diagnostics)
     }
 
-    nonisolated private static func generateChunks(configuration: CaptureConfiguration) -> [LogicChunk] {
-        let samples = DemoSignalGenerator.samples(count: sampleCount(for: configuration), channelCount: configuration.channelCount, sampleRateHz: configuration.sampleRateMHz * 1_000_000)
-        let chunkSize = 512
-        let sampleRateHz = configuration.sampleRateMHz * 1_000_000
-        var chunks: [LogicChunk] = []
-        var index = 0
-
-        while index < samples.count {
-            let end = min(index + chunkSize, samples.count)
-            let chunkSamples = Array(samples[index..<end])
-            chunks.append(LogicChunk(
-                startSampleIndex: index,
-                sampleCount: chunkSamples.count,
-                unitSize: configuration.channelCount > 8 ? 2 : 1,
-                channelCount: configuration.channelCount,
-                sampleRateHz: sampleRateHz,
-                samples: chunkSamples
-            ))
-            index = end
-        }
-
-        return chunks
-    }
+    nonisolated private static let chunkSize = 512
+    /// Samples generated before the demo signal repeats (128 ms at 8 MHz).
+    nonisolated private static let patternLength = 1 << 20
 
     nonisolated private static func sampleCount(for configuration: CaptureConfiguration) -> Int {
         switch configuration.captureLimit.mode {
@@ -445,6 +469,18 @@ final actor CompositeAcquisitionService: AcquisitionServing {
 
     func decode(session: CaptureSession, request: DecodeRequest) async throws -> DecodeResult {
         try await primary.decode(session: session, request: request)
+    }
+
+    func openDecodeStream(request: DecodeRequest) async throws -> String {
+        try await primary.openDecodeStream(request: request)
+    }
+
+    func feedDecodeStream(id: String, samples: [UInt16], unitSize: Int) async throws -> DecodeResult {
+        try await primary.feedDecodeStream(id: id, samples: samples, unitSize: unitSize)
+    }
+
+    func closeDecodeStream(id: String) async {
+        await primary.closeDecodeStream(id: id)
     }
 
     func exportCapture(session: CaptureSession, exportConfig: ExportConfiguration, destinationURL: URL) async throws -> ExportResult {

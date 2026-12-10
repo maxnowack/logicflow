@@ -115,6 +115,7 @@ nonisolated enum TimingCheck {
 
     static func formatDuration(_ seconds: Double) -> String {
         switch seconds {
+        case 1...: return String(format: "%.1f s", seconds)
         case 1e-3...: return String(format: "%.1f ms", seconds * 1e3)
         case 1e-6...: return String(format: "%.2f µs", seconds * 1e6)
         default: return String(format: "%.0f ns", seconds * 1e9)
