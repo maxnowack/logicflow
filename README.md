@@ -122,6 +122,9 @@ I2C, SPI and UART. Decoding is currently demo output; the real libsigrokdecode e
 **Can I analyze captures in other tools?**
 Yes. Export to CSV (sample index, time and the channel bits per row) or RAW binary samples.
 
+**Is LogicFlow free and open source?**
+Yes. LogicFlow is GPL-3.0-or-later. Because it bundles the GPL-licensed sigrok libraries, it will be distributed as a signed and notarized download rather than through the Mac App Store.
+
 **Do I need an analyzer to try it?**
 No. The *LogicFlow Demo* scheme simulates a connected analyzer, firmware upload, disconnects and captures.
 
@@ -151,6 +154,10 @@ xcodebuild -project LogicFlow.xcodeproj -scheme "LogicFlow Demo" -destination "p
 ```bash
 swift test
 ```
+
+## License
+
+LogicFlow is free software under the [GNU General Public License v3.0 or later](LICENSE). It builds on [libsigrok](https://sigrok.org/wiki/Libsigrok) and [libsigrokdecode](https://sigrok.org/wiki/Libsigrokdecode), which are GPL-licensed as well.
 
 ## Contributing
 

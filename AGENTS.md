@@ -610,6 +610,14 @@ side of it.
 - The helper is an app-embedded XPC service; only the app connects to it.
   It holds the USB device so a driver fault cannot take the UI down.
 
+## Dependencies and licenses
+
+- **(MUST)** A new dependency — a library, a decoder, a firmware file, an
+  embedded runtime — has a GPL-3.0-compatible license, and its license text
+  ships with the app. LogicFlow is GPL-3.0-or-later and bundles GPL code
+  (ADR 0007); one incompatible dependency makes the whole app
+  undistributable, and that is found by a lawyer, not by the build.
+
 ## The app–helper contract
 
 - **(MUST)** The XPC protocol (`AcquisitionXPCProtocol.swift`) and the

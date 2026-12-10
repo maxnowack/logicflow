@@ -7,7 +7,9 @@ versioning". A release is performed by following this document, and a step
 it lacks is added in the release that needed it.
 
 LogicFlow has not been released yet. There is no signed, notarized build
-and no download; users build from source (`README.md`).
+and no download; users build from source (`README.md`). Releases are
+distributed outside the Mac App Store as Developer ID-signed, notarized
+builds (ADR 0007).
 
 ## Versioning
 
@@ -31,9 +33,10 @@ summary and diff before it is pushed.
 ## Release procedure
 
 *(To be written with the first release. It needs: a Developer ID signing
-identity, notarization, signing of the bundled libsigrok dylibs, a
-distribution channel, and the real fx2lafw firmware bundled with its
-license.)*
+identity, notarization, signing of the bundled libsigrok and
+libsigrokdecode dylibs and the embedded Python runtime, a DMG and a
+Homebrew cask as distribution channels, and the real fx2lafw firmware
+bundled with its license.)*
 
 ## Rollback procedure
 
@@ -49,3 +52,6 @@ changes are additive.)*
 3. The version bumped per the rules above.
 4. The rollback procedure confirmed to apply to this release.
 5. A session file saved by the previous release opens in this one.
+6. GPL duties met (ADR 0007): the release is tagged and the tagged source
+   is public; the license texts of every bundled library, runtime and
+   firmware are in the app bundle.

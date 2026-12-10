@@ -53,3 +53,4 @@ able to tell what was decided without opening the file.
 - [0004 – LogicFlow supports one device family: FX2 analyzers running fx2lafw](0004-logicflow-supports-one-device-family.md)
 - [0005 – Zoomed-out waveforms are drawn from an exact transition index](0005-waveforms-are-drawn-from-an-exact-transition-index.md)
 - [0006 – Sessions are saved as JSON `.logicflowsession` files](0006-sessions-are-saved-as-json-files.md)
+- [0007 – LogicFlow is GPL-3.0-or-later and distributed outside the Mac App Store](0007-logicflow-is-gpl-and-distributed-outside-the-app-store.md)
