@@ -19,7 +19,12 @@ let package = Package(
                 "Assets.xcassets",
                 "AppIcon.icon",
                 "Resources",
-                "Services/XPC"
+                "Services/XPC",
+                // App-only: they need AppIntents and Sparkle, which the package does not link.
+                "Intents",
+                "Updates",
+                "LogicFlow-Info.plist",
+                "LogicFlow.entitlements"
             ],
             sources: [
                 "Models",
