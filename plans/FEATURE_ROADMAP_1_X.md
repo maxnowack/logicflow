@@ -9,6 +9,13 @@ and its order. Decisions (2026-12-10): the cask lives in an own tap
 per phase; Sparkle's EdDSA key is kept in the login keychain only (no
 backup — losing it ends automatic updates for existing installs).
 
+Phase 1 done 2026-12-10: transactions, terminal, search and CSV export,
+checked in the demo app for UART, I2C and SPI (grouping, search with
+`addr:`, highlighting, jump). Not yet run in the app: the terminal view,
+the CSV export and hiding the panel (`e2e/decoded-data.md` steps 6–8);
+they run with the end-to-end pass before the release. Deviation: the demo
+shows one UART transaction per line (four lines), not one in total.
+
 ## Problem
 
 LogicFlow 1.0.0 captures and decodes, but the user still does the

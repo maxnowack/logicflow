@@ -121,6 +121,7 @@ struct DecoderAnnotation: Codable {
     let laneTitle: String
     var rowID: String? = nil
     var alternateTitles: [String]? = nil
+    var classID: String? = nil
 }
 
 struct DecoderChannelSpec: Codable {

@@ -75,6 +75,8 @@ struct WaveformSurface: NSViewRepresentable {
         nsView.setViewport(startSample: model.viewportStartSample, visibleSampleCount: model.visibleSampleCount, fromModel: true)
         nsView.setVerticalScrollOffset(model.verticalScrollOffset, fromModel: true)
         nsView.setSelectedChannelIndex(model.selectedChannelIndex)
+        nsView.setSearchHighlights(model.searchHitRanges)
+        nsView.revealDecoderLanes(request: model.decoderLaneRevealRequest)
         let increaseContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         nsView.setTheme(increaseContrast ? .highContrast : model.waveformTheme)
     }
@@ -136,6 +138,9 @@ final class WaveformNSView: NSView {
     private var activityIndexSessionID: UUID?
     private var measurementCache: (key: MeasurementKey, statistics: ChannelEdgeStatistics)?
     private var contextMenuPoint: NSPoint?
+    /// Sample spans of the decoded-data search hits, sorted by start.
+    private var searchHighlights: [ClosedRange<Int>] = []
+    private var decoderLaneRevealRequest = 0
 
     override var acceptsFirstResponder: Bool { true }
     override var isFlipped: Bool { true }
@@ -168,6 +173,27 @@ final class WaveformNSView: NSView {
             annotationIndexSignature = token.annotationSignature
             annotationIndex = AnnotationIndex(annotations: session.annotations)
         }
+        needsDisplay = true
+    }
+
+    /// Scrolls the decoder lanes into view, keeping as many channels above them as fit.
+    /// Runs after the current layout pass, so a panel that just opened is accounted for.
+    func revealDecoderLanes(request: Int) {
+        guard request != decoderLaneRevealRequest else { return }
+        decoderLaneRevealRequest = request
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let session = self.session, !self.annotationIndex.laneTitles.isEmpty else { return }
+            let contentHeight = CGFloat(self.laneCount) * WaveformSurface.laneHeight
+            let visibleHeight = max(self.bounds.height - WaveformSurface.rulerHeight, 1)
+            let firstDecoderLane = CGFloat(session.channelCount) * WaveformSurface.laneHeight
+            let lanesFit = max(contentHeight - visibleHeight, 0)
+            self.applyVerticalScrollOffset(max(self.verticalScrollOffset, min(lanesFit, firstDecoderLane)))
+        }
+    }
+
+    func setSearchHighlights(_ ranges: [ClosedRange<Int>]) {
+        guard ranges != searchHighlights else { return }
+        searchHighlights = ranges
         needsDisplay = true
     }
 
@@ -257,6 +283,7 @@ final class WaveformNSView: NSView {
         for offset in annotationIndex.laneTitles.indices {
             drawDecoderLane(lane: offset, rect: laneRect(session.channelCount + offset), palette: palette, session: session)
         }
+        drawSearchHighlights(session: session, visibleRange: visibleRange)
 
         if let selection = session.selectedRange {
             let startX = xPosition(for: selection.lowerBound, totalWidth: bounds.width)
@@ -419,6 +446,36 @@ final class WaveformNSView: NSView {
         palette.waveform.setStroke()
         path.lineWidth = 2
         path.stroke()
+    }
+
+    /// Marks search hits across the decoder lanes; a hit narrower than a point stays visible.
+    private func drawSearchHighlights(session: CaptureSession, visibleRange: Range<Int>) {
+        guard !searchHighlights.isEmpty, !annotationIndex.laneTitles.isEmpty else { return }
+        let top = laneRect(session.channelCount).minY
+        let bottom = laneRect(session.channelCount + annotationIndex.laneTitles.count - 1).maxY
+        guard bottom > WaveformSurface.rulerHeight else { return }
+        // Hits are sorted by start; skip the ones that end before the view.
+        var low = 0, high = searchHighlights.count
+        while low < high {
+            let mid = (low + high) / 2
+            if searchHighlights[mid].lowerBound < visibleRange.lowerBound { low = mid + 1 } else { high = mid }
+        }
+        var index = max(low - 1, 0)
+        while index > 0, searchHighlights[index - 1].upperBound >= visibleRange.lowerBound { index -= 1 }
+        NSColor.systemYellow.withAlphaComponent(0.28).setFill()
+        NSColor.systemYellow.withAlphaComponent(0.9).setStroke()
+        while index < searchHighlights.count, searchHighlights[index].lowerBound < visibleRange.upperBound {
+            let hit = searchHighlights[index]
+            index += 1
+            guard hit.upperBound >= visibleRange.lowerBound else { continue }
+            let startX = xPosition(for: hit.lowerBound, totalWidth: bounds.width)
+            let endX = xPosition(for: hit.upperBound, totalWidth: bounds.width)
+            let rect = NSRect(x: startX, y: top, width: max(endX - startX, 2), height: bottom - top)
+            NSBezierPath(rect: rect).fill()
+            let outline = NSBezierPath(rect: rect.insetBy(dx: 0.5, dy: 0.5))
+            outline.lineWidth = 1
+            outline.stroke()
+        }
     }
 
     private func drawDecoderLane(lane: Int, rect: NSRect, palette: WaveformPalette, session: CaptureSession) {

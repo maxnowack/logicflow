@@ -343,7 +343,8 @@ final class HelperService: NSObject, AcquisitionXPCProtocol {
                 endSample: max(end, start),
                 laneTitle: rowDescription.isEmpty ? request.displayName : "\(request.displayName) \(rowDescription)",
                 rowID: entry["row"] as? String,
-                alternateTitles: texts.count > 1 ? Array(texts.dropFirst()) : nil
+                alternateTitles: texts.count > 1 ? Array(texts.dropFirst()) : nil,
+                classID: entry["class"] as? String
             )
         }
         return DecodeResult(annotations: annotations, truncated: (output["truncated"] as? NSNumber)?.boolValue ?? false)

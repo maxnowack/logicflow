@@ -116,6 +116,8 @@ Device access is handled by [libsigrok](https://sigrok.org/wiki/Libsigrok), the 
 | Add cursor | ⌥⌘C |
 | Zoom to fit / to selection | ⌘0 / ⇧⌘0 |
 | Show or hide inspector | ⌥⌘I |
+| Show or hide decoded data | ⌥⌘D |
+| Find in decoded data / next / previous | ⌘F / ⌘G / ⇧⌘G |
 | Open / Save / Save As | ⌘O / ⌘S / ⇧⌘S |
 | Export CSV or RAW | ⇧⌘E |
 

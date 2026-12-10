@@ -121,6 +121,33 @@ struct LogicFlowApp: App {
                     model.toggleSecondaryPanel()
                 }
                 .keyboardShortcut("i", modifiers: [.command, .option])
+
+                Button(model.isDataPanelVisible ? "Hide Decoded Data" : "Show Decoded Data") {
+                    model.toggleDataPanel()
+                }
+                .keyboardShortcut("d", modifiers: [.command, .option])
+                .disabled(model.currentSession == nil)
+            }
+
+            CommandGroup(after: .textEditing) {
+                Divider()
+                Button("Find in Decoded Data…") {
+                    model.beginSearch()
+                }
+                .keyboardShortcut("f", modifiers: [.command])
+                .disabled(model.currentSession == nil)
+
+                Button("Find Next") {
+                    model.findNext()
+                }
+                .keyboardShortcut("g", modifiers: [.command])
+                .disabled(!model.canFindInDecodedData)
+
+                Button("Find Previous") {
+                    model.findPrevious()
+                }
+                .keyboardShortcut("g", modifiers: [.command, .shift])
+                .disabled(!model.canFindInDecodedData)
             }
 
             CommandGroup(replacing: .help) {

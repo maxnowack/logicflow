@@ -39,6 +39,22 @@ final class AppModel: ObservableObject {
     @Published private(set) var availableDecoders: [DecoderDescriptor] = []
     @Published var selectedDecoderID: String?
     @Published var showsSecondaryPanel = false
+    /// The decoded-data panel under the waveform: transactions, terminal, search.
+    @Published var isDataPanelVisible = false
+    @Published var dataSearchText = "" {
+        didSet { if dataSearchText != oldValue { searchHitPosition = nil } }
+    }
+    @Published var selectedTransactionID: DecodedTransaction.ID?
+    /// Bumped by Find (⌘F) so the panel's search field takes the focus.
+    @Published private(set) var searchFocusRequest = 0
+    func requestSearchFocus() { searchFocusRequest += 1 }
+    /// Bumped when a decoded event is shown, so the waveform scrolls its decoder lanes into view.
+    @Published private(set) var decoderLaneRevealRequest = 0
+    func revealDecoderLanes() { decoderLaneRevealRequest += 1 }
+    /// Which search hit ⌘G last showed.
+    @Published var searchHitPosition: Int?
+    var transactionCache: (key: TransactionCacheKey, transactions: [DecodedTransaction])?
+    var searchCache: (key: TransactionCacheKey, query: String, hits: [Int])?
     @Published var selectedScenario: MockDeviceScenario = .needsFirmware
     @Published var captureConfiguration: CaptureConfiguration = .default
     @Published var selectedChannelIndex: Int = 0
@@ -898,6 +914,7 @@ final class AppModel: ObservableObject {
             currentSession = updatedSession
             markDirty()
             isDecoderSetupPresented = false
+            if !annotations.isEmpty { isDataPanelVisible = true }
             if annotations.isEmpty {
                 showStatusMessage("\(descriptor.displayName): nothing decoded on the chosen channels")
             } else {
@@ -917,6 +934,7 @@ final class AppModel: ObservableObject {
 
     /// Scrolls to a decoded event and selects it.
     func focus(on annotation: DecoderAnnotation) {
+        revealDecoderLanes()
         updateSelection(range: annotation.startSample...max(annotation.endSample, annotation.startSample))
         show(range: annotation.startSample..<(max(annotation.endSample, annotation.startSample) + 1))
     }
@@ -984,7 +1002,7 @@ final class AppModel: ObservableObject {
         return true
     }
 
-    private func handle(error: Error, fatal: Bool) {
+    func handle(error: Error, fatal: Bool) {
         let presentable: UserPresentableError
 
         if let error = error as? UserPresentableError {

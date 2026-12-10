@@ -83,14 +83,35 @@ exposing sigrok's internals (ADR 0004).
 - Signals are prefilled by channel name, then by convention, skipping
   channels the user already named for another signal.
 - Channels still called D0…D7 are renamed to their signal (SCL, SDA, …).
-- Events appear in one lane per decoder row under the channels and as a
-  clickable list in the inspector (the first 1,000); the view jumps to the
-  first event. Dense events merge into a bar until zoomed in.
+- Events appear in one lane per decoder row under the channels; the view
+  jumps to the first event and scrolls the decoder lanes into view. Dense
+  events merge into a bar until zoomed in.
 - A decode stops after 500,000 events and says so; the user selects a
   shorter capture to decode the rest.
 - A decoder that cannot run on the mapping is a usage error: it explains
   the fix and never blocks capturing.
 - Verified by: `e2e/decoding.md`.
+
+### Decoded data
+
+- After a decode, a panel under the waveform (*View ▸ Show Decoded
+  Data*, ⌥⌘D) lists **transactions** of every decoder in time order: I2C
+  from start to stop (operation, address, bytes, NACK on a refused address
+  or written byte), SPI per CS# frame (MOSI → MISO bytes; without CS#,
+  bytes that follow each other closely), UART per line (ends at a newline
+  or a pause of three byte widths). Other decoders list one row per event,
+  without their bit-level rows. Selecting a row shows it in the waveform.
+- **Terminal** shows UART lines as text (control bytes escaped) or hex,
+  marked RX or TX.
+- **Find** (⌘F) searches the transactions: hex bytes in order (`9F 00`),
+  an address (`3C` or `addr:0x48`), or text (`Hello`, or `"3C"` for the
+  literal text). ⌘G and ⇧⌘G step through the hits, which are outlined in
+  the decoder lanes; the field says "n of m".
+- The transactions export as CSV (time in seconds, protocol, operation,
+  address, data, response, acknowledged).
+- Sessions saved by 1.0 have no annotation classes; their events list one
+  row each.
+- Verified by: `e2e/decoded-data.md`.
 
 ### Capture history, saving and quitting
 

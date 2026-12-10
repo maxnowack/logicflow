@@ -138,6 +138,8 @@ private:
 struct LFDDecodeContext {
     NSMutableArray<NSDictionary *> *annotations;
     NSDictionary<NSNumber *, NSString *> *rowOfClass;
+    /// The decoder's annotation class IDs by index, e.g. `address-write`.
+    NSArray<NSString *> *classIDs;
     NSDictionary<NSString *, NSString *> *rowDescriptions;
     NSSet<NSString *> *visibleRows;
     NSInteger limit;
@@ -173,6 +175,9 @@ static void LFDAnnotationCallback(struct srd_proto_data *pdata, void *cb_data) {
         @"end": @(pdata->end_sample),
         @"row": row,
         @"rowDesc": context->rowDescriptions[row] ?: row,
+        @"class": annotation->ann_class >= 0 && annotation->ann_class < (int)context->classIDs.count
+            ? context->classIDs[annotation->ann_class]
+            : [NSString stringWithFormat:@"class-%d", annotation->ann_class],
         @"texts": texts
     }];
 }
@@ -512,13 +517,15 @@ static NSArray<NSDictionary *> *LFDChannels(LFDGSList *list) {
         }
     }
     int classIndex = 0;
+    NSMutableArray<NSString *> *classIDs = [NSMutableArray array];
     for (LFDGSList *entry = decoder->annotations; entry != NULL; entry = entry->next, classIndex++) {
-        if (rowOfClass[@(classIndex)] != nil) {
-            continue;
-        }
         // Each class is a list of two strings: its ID and its description.
         LFDGSList *pair = (LFDGSList *)entry->data;
         NSString *classID = pair != NULL ? LFDString((const char *)pair->data) : [NSString stringWithFormat:@"class-%d", classIndex];
+        [classIDs addObject:classID];
+        if (rowOfClass[@(classIndex)] != nil) {
+            continue;
+        }
         NSString *classDesc = (pair != NULL && pair->next != NULL) ? LFDString((const char *)pair->next->data) : classID;
         rowOfClass[@(classIndex)] = classID;
         rowDescriptions[classID] = classDesc;
@@ -592,6 +599,7 @@ static NSArray<NSDictionary *> *LFDChannels(LFDGSList *list) {
     LFDDecodeContext context;
     context.annotations = [NSMutableArray array];
     context.rowOfClass = rowOfClass;
+    context.classIDs = classIDs;
     context.rowDescriptions = rowDescriptions;
     context.visibleRows = visibleRows != nil ? [NSSet setWithArray:visibleRows] : nil;
     context.limit = MAX(annotationLimit, 1);

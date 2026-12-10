@@ -18,14 +18,22 @@ struct WorkspaceView: View {
     }
 
     private func waveformWorkspace(session: CaptureSession) -> some View {
-        HStack(spacing: 0) {
-            ChannelListView(model: model, session: session)
-                .frame(width: 104)
+        VSplitView {
+            HStack(spacing: 0) {
+                ChannelListView(model: model, session: session)
+                    .frame(width: 104)
 
-            Divider()
+                Divider()
 
-            WaveformSurface(model: model, session: session)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                WaveformSurface(model: model, session: session)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .frame(minHeight: 160)
+
+            if model.isDataPanelVisible {
+                DecodedDataPanel(model: model, session: session)
+                    .frame(minHeight: 120, idealHeight: 220, maxHeight: .infinity)
+            }
         }
         .background(Color(nsColor: .windowBackgroundColor))
     }

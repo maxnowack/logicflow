@@ -1,12 +1,10 @@
 import SwiftUI
 
 /// Inspector: what the current capture is, the other captures of this session,
-/// and what the decoders found. Files and capture controls live in menus and the
+/// and how much the decoders found; the decoded data itself lives in the panel under the
+/// waveform. Files and capture controls live in menus and the
 /// capture strip, not here.
 struct SidebarView: View {
-    /// A real decode yields hundreds of thousands of events; the list shows the first ones.
-    static let listedEventLimit = 1_000
-
     @ObservedObject var model: AppModel
 
     var body: some View {
@@ -44,30 +42,12 @@ struct SidebarView: View {
             }
 
             if let session = model.currentSession, !session.annotations.isEmpty {
-                Section {
-                    ForEach(session.annotations.prefix(Self.listedEventLimit)) { annotation in
-                        Button {
-                            model.focus(on: annotation)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("\(annotation.laneTitle)  \(annotation.title)")
-                                    .font(.system(.callout, design: .monospaced).weight(.semibold))
-                                Text((annotation.detail == annotation.title ? "" : "\(annotation.detail) · ") + AppModel.durationText(seconds: Double(annotation.startSample) / Double(max(session.sampleRateHz, 1))))
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .help("Show this event in the waveform")
+                Section("Decoded Data") {
+                    LabeledContent("Transactions", value: model.decodedTransactions.count.formatted())
+                    Button(model.isDataPanelVisible ? "Hide Decoded Data" : "Show Decoded Data") {
+                        model.toggleDataPanel()
                     }
-                } header: {
-                    Text("Decoded Events")
-                } footer: {
-                    if session.annotations.count > Self.listedEventLimit {
-                        Text("The first \(Self.listedEventLimit.formatted()) of \(session.annotations.count.formatted()) events. Zoom the waveform to see the rest.")
-                    }
+                    .buttonStyle(.link)
                 }
             }
 

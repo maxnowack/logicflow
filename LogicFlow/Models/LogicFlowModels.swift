@@ -475,6 +475,8 @@ struct DecoderAnnotation: Identifiable, Codable, Equatable, Sendable {
     var rowID: String? = nil
     /// Shorter texts for the same event, longest first, for narrow boxes.
     var alternateTitles: [String]? = nil
+    /// The decoder's annotation class, e.g. `address-write`; absent in sessions saved by 1.0.
+    var classID: String? = nil
 }
 
 /// The outcome of one decoder run.

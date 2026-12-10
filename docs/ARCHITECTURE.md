@@ -106,7 +106,9 @@ signal-to-channel map, options, visible rows, sample rate, unit size,
 annotation limit) and the samples packed little-endian, `unitSize` bytes
 per sample. The app sends the samples because a session opened from a
 file never existed in the helper. It answers with a `DecodeResult`
-(annotations, `truncated`) or an error in the domain
+(annotations, `truncated`); each annotation carries its decoder row and,
+since 1.1, its annotation class (`classID`, e.g. `address-write`), from
+which the app groups transactions (`TransactionBuilder`) or an error in the domain
 `LogicFlowAcquisitionHelper.Decode` whose message is shown to the user.
 The legacy `runDecoder` stays in the protocol for a stale helper and
 answers with an error.
