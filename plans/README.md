@@ -10,12 +10,13 @@ change; the authoritative status description always lives in the plan's own
 
 | Plan | Topic | State |
 | --- | --- | --- |
-| [FX2_NATIVE_FRONTEND.md](FX2_NATIVE_FRONTEND.md) | The product blueprint: a native macOS frontend for FX2 analyzers | Largely implemented; decoding and hardware validation open |
+| [FX2_NATIVE_FRONTEND.md](FX2_NATIVE_FRONTEND.md) | The product blueprint: a native macOS frontend for FX2 analyzers | Largely implemented; hardware validation open |
 
 ## Implemented (`plans/done/`)
 
 | Plan | Topic | Done |
 | --- | --- | --- |
+| [REAL_PROTOCOL_DECODING.md](done/REAL_PROTOCOL_DECODING.md) | Decode with libsigrokdecode, bundle it with Python, real demo traffic | 2026-12-10 |
 | [APP_ICON.md](done/APP_ICON.md) | The app icon (Liquid Glass loupe) | 2026-12-10 |
 | [UX_REVIEW_MAIN_FLOW.md](done/UX_REVIEW_MAIN_FLOW.md) | UX review of the capture flow and its 15 fixes (German) | 2026-12-10 |
 

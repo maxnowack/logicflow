@@ -1,6 +1,8 @@
 # Decoding
 
-Covers `docs/SPEC.md` §"Decoding". Events are simulated until libsigrokdecode is wired.
+Covers `docs/SPEC.md` §"Decoding". The demo signal carries real traffic:
+UART on D0 (115200 baud, "Hello from LogicFlow!"), I2C on D1/D2 (write
+0x3C, read 0x48), SPI mode 0 on D3–D6 (CLK, MOSI, MISO, CS#), PWM on D7.
 
 ## Setup
 
@@ -8,8 +10,11 @@ Demo build, one completed capture, channels still named D0–D7.
 
 ## Steps
 
-1. Decode… (⇧⌘D). **Expect:** sheet with Protocol I2C, SCL = D0, SDA = D1 prefilled.
-2. Press Decode. **Expect:** D0/D1 renamed to SCL/SDA, a decoder lane "I2C" with events, the view jumps to the first event, status "I2C: <n> events decoded".
-3. Inspector ▸ Decoded Events: click an event. **Expect:** the waveform centers on it.
-4. ⌘Z. **Expect:** decode and renames undone.
-5. Choose a mapping that cannot decode. **Expect:** an alert that explains the fix; Capture stays available.
+1. Decode… (⇧⌘D). **Expect:** a searchable protocol list with many protocols; the selected one shows signals, options and lanes.
+2. Search "uart", select UART. **Expect:** RX = D0, TX = Not used, Baud rate 115200.
+3. Press Decode. **Expect:** D0 renamed to RX, a lane "UART RX", status "UART: <n> events decoded"; Inspector ▸ Decoded Events lists the bytes 48 65 6C 6C 6F ("Hello").
+4. Decode I2C with SCL = D1, SDA = D2. **Expect:** Start, address write 3C, ACK, data 00 AF; address read 48.
+5. Decode SPI with CLK = D3, MOSI = D4, MISO = D5, CS# = D6. **Expect:** MOSI transfer 9F 00 00 00, MISO transfer FF EF 40 18.
+6. Inspector ▸ Decoded Events: click an event. **Expect:** the waveform centers on it.
+7. ⌘Z. **Expect:** the last decode and its renames are undone.
+8. Select a protocol with a required signal, set it to a channel that carries nothing it can decode, press Decode. **Expect:** no events or an alert that explains the fix; Capture stays available.

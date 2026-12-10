@@ -25,7 +25,7 @@ Capture, inspect, measure and decode digital signals from low-cost FX2 / fx2lafw
 Plug in a 24 MHz, 8-channel fx2lafw-compatible analyzer (Cypress CY7C68013A / FX2 based boards like the WeAct Logic Analyzer, often sold as generic "USB logic analyzer" clones) and debug I2C, SPI and UART buses, firmware timing and glitches.
 
 > [!NOTE]
-> **Early development.** Capture, the waveform viewer, measurements, sessions and export work today. Protocol decoding still shows demo output while the real `libsigrokdecode` engine is wired in, and the edge trigger has not yet been verified on real hardware. See [Known limitations](docs/SPEC.md#known-limitations).
+> **Early development.** Capture, the waveform viewer, measurements, protocol decoding, sessions and export work today; the edge trigger and capture have not yet been verified on real hardware. See [Known limitations](docs/SPEC.md#known-limitations).
 
 ## What LogicFlow does
 
@@ -37,7 +37,7 @@ A logic analyzer records the digital signals on a circuit's pins (high or low) m
 | 🎯 **Edge trigger** | Start immediately or on a rising or falling edge of any channel, with a short pre-trigger window. |
 | 🔍 **Accurate waveforms** | Zoom from the whole capture down to single samples. Even fully zoomed out, every glitch stays visible; no edges are hidden or invented by sampling. |
 | 📏 **Measurements** | Frequency and duty cycle, Δt and 1/Δt between cursors and over a selection. Cursors snap to edges (⌥ to place freely). |
-| 🧩 **Protocol decoding** | Decode I2C, SPI and UART into their own lane under the waveform; click an event to jump to it. |
+| 🧩 **Protocol decoding** | Decode about 100 protocols with libsigrokdecode (I2C, SPI, UART, CAN, 1-Wire …) into lanes under the waveform; click an event to jump to it. |
 | 💾 **Sessions and export** | Save `.logicflowsession` files, browse recent captures (⌘[ / ⌘]), export **CSV** or **RAW** for Python, MATLAB or Excel. |
 | 🍏 **Built for the Mac** | Native menus and shortcuts, inspector sidebar, undo, context menus, VoiceOver, Increase Contrast, light and dark mode. |
 | 🩺 **Clear errors** | Unplugged analyzer or missing firmware? LogicFlow says what to do and offers a one-click fix (Reconnect ⌘R). |
@@ -157,7 +157,7 @@ LogicFlow does not support original Saleae hardware. It works with the many low-
 <details>
 <summary><b>Which protocols can it decode?</b></summary>
 
-I2C, SPI and UART. Decoding is currently demo output; the real libsigrokdecode engine is in progress.
+Every protocol decoder from libsigrokdecode that reads logic signals — about 100, from I2C, SPI and UART to CAN, 1-Wire, JTAG, USB and WS281x. They ship inside the app; nothing extra to install.
 
 </details>
 

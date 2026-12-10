@@ -5,6 +5,18 @@ final class HelperService: NSObject, AcquisitionXPCProtocol {
     private let logger = Logger(subsystem: "de.unsou.LogicFlow", category: "HelperService")
     private let bridge = SigrokBridge()
     private let engine = HelperMockEngine()
+    /// libsigrokdecode embeds one Python interpreter; every decoder call runs on this queue.
+    private let decodeQueue = DispatchQueue(label: "de.unsou.LogicFlow.decode", qos: .userInitiated)
+    private lazy var decodeBridge: SigrokDecodeBridge = {
+        let bundle = Bundle.main
+        let frameworks = bundle.privateFrameworksPath
+        let decoders = bundle.resourceURL?.appendingPathComponent("sigrokdecode/decoders").path
+        return SigrokDecodeBridge(
+            frameworksPath: frameworks,
+            decodersPath: decoders.flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil },
+            pythonHome: frameworks.flatMap(Self.bundledPythonHome(frameworksPath:))
+        )
+    }()
     private var scannedBridgeDevices: [String: DeviceSummary] = [:]
     private var scannedBridgeDiagnostics: [String: String] = [:]
     private var connectedRealDeviceID: String?
@@ -219,17 +231,132 @@ final class HelperService: NSObject, AcquisitionXPCProtocol {
     }
 
     func listAvailableDecoders(reply: @escaping (Data?, NSError?) -> Void) {
-        reply(try? XPCPayloadCodec.encode(engine.listAvailableDecoders()), nil)
+        decodeQueue.async { [self] in
+            let catalog = decodeBridge.decoderCatalog().compactMap(Self.descriptor(from:))
+                .sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
+            if catalog.isEmpty {
+                logger.error("No protocol decoders: \(self.decodeBridge.unavailableReason ?? "unknown", privacy: .public)")
+            }
+            reply(try? XPCPayloadCodec.encode(catalog), nil)
+        }
+    }
+
+    func decode(requestData: Data, samples: Data, reply: @escaping (Data?, NSError?) -> Void) {
+        decodeQueue.async { [self] in
+            do {
+                let request = try XPCPayloadCodec.decode(DecodeRequest.self, from: requestData)
+                let options = request.options.mapValues { value -> Any in
+                    switch value {
+                    case .string(let text): return text
+                    case .integer(let number): return NSNumber(value: number)
+                    case .number(let number): return NSNumber(value: number)
+                    }
+                }
+                let output = try decodeBridge.decode(
+                    withDecoderID: request.decoderID,
+                    channels: request.channels.mapValues { NSNumber(value: $0) },
+                    options: options,
+                    visibleRows: request.visibleRows,
+                    sampleRateHz: UInt64(max(request.sampleRateHz, 1)),
+                    samples: samples,
+                    unitSize: request.unitSize,
+                    annotationLimit: request.annotationLimit
+                )
+                let result = Self.decodeResult(from: output, request: request)
+                logger.notice("Decoded \(request.decoderID, privacy: .public): \(result.annotations.count) annotations, truncated=\(result.truncated)")
+                reply(try XPCPayloadCodec.encode(result), nil)
+            } catch {
+                logger.error("Decode failed: \(String(describing: error), privacy: .public)")
+                reply(nil, error as NSError)
+            }
+        }
+    }
+
+    /// `Python.framework/Versions/<x.y>` inside the helper, the interpreter's home.
+    private static func bundledPythonHome(frameworksPath: String) -> String? {
+        let versions = URL(fileURLWithPath: frameworksPath).appendingPathComponent("Python.framework/Versions")
+        let entries = (try? FileManager.default.contentsOfDirectory(atPath: versions.path)) ?? []
+        guard let version = entries.filter({ $0 != "Current" }).sorted().last else { return nil }
+        return versions.appendingPathComponent(version).path
+    }
+
+    private static func descriptor(from entry: [AnyHashable: Any]) -> DecoderDescriptor? {
+        guard let id = entry["id"] as? String, let name = entry["name"] as? String else { return nil }
+        func channels(_ key: String, required: Bool) -> [DecoderChannelSpec] {
+            ((entry[key] as? [[String: Any]]) ?? []).compactMap { channel in
+                guard let channelID = channel["id"] as? String else { return nil }
+                return DecoderChannelSpec(
+                    id: channelID,
+                    name: channel["name"] as? String ?? channelID,
+                    summary: channel["desc"] as? String ?? "",
+                    isRequired: required
+                )
+            }
+        }
+        let allChannels = channels("channels", required: true) + channels("optionalChannels", required: false)
+        let options = ((entry["options"] as? [[String: Any]]) ?? []).compactMap { option -> DecoderOptionSpec? in
+            guard let optionID = option["id"] as? String, let defaultValue = optionValue(option["default"]) else { return nil }
+            return DecoderOptionSpec(
+                id: optionID,
+                summary: option["desc"] as? String ?? optionID,
+                defaultValue: defaultValue,
+                allowedValues: ((option["values"] as? [Any]) ?? []).compactMap(optionValue)
+            )
+        }
+        let rows = ((entry["annotationRows"] as? [[String: Any]]) ?? []).compactMap { row -> DecoderAnnotationRow? in
+            guard let rowID = row["id"] as? String else { return nil }
+            return DecoderAnnotationRow(id: rowID, summary: row["desc"] as? String ?? rowID)
+        }
+        return DecoderDescriptor(
+            id: id,
+            displayName: name,
+            requiredChannels: allChannels.filter(\.isRequired).compactMap { DecoderChannelRole(rawValue: $0.id) },
+            optionalChannels: allChannels.filter { !$0.isRequired }.compactMap { DecoderChannelRole(rawValue: $0.id) },
+            longName: entry["longname"] as? String,
+            summary: entry["desc"] as? String,
+            channels: allChannels,
+            options: options,
+            annotationRows: rows
+        )
+    }
+
+    private static func optionValue(_ value: Any?) -> DecoderOptionValue? {
+        if let text = value as? String { return .string(text) }
+        guard let number = value as? NSNumber else { return nil }
+        let type = String(cString: number.objCType)
+        return type == "d" || type == "f" ? .number(number.doubleValue) : .integer(number.intValue)
+    }
+
+    private static func decodeResult(from output: [AnyHashable: Any], request: DecodeRequest) -> DecodeResult {
+        let entries = (output["annotations"] as? [[String: Any]]) ?? []
+        let annotations = entries.compactMap { entry -> DecoderAnnotation? in
+            guard let texts = entry["texts"] as? [String], let title = texts.first,
+                  let start = (entry["start"] as? NSNumber)?.intValue,
+                  let end = (entry["end"] as? NSNumber)?.intValue else { return nil }
+            let rowDescription = entry["rowDesc"] as? String ?? ""
+            return DecoderAnnotation(
+                id: UUID(),
+                decoderID: request.decoderID,
+                title: title,
+                detail: title,
+                startSample: start,
+                endSample: max(end, start),
+                laneTitle: rowDescription.isEmpty ? request.displayName : "\(request.displayName) \(rowDescription)",
+                rowID: entry["row"] as? String,
+                alternateTitles: texts.count > 1 ? Array(texts.dropFirst()) : nil
+            )
+        }
+        return DecodeResult(annotations: annotations, truncated: (output["truncated"] as? NSNumber)?.boolValue ?? false)
     }
 
     func runDecoder(sessionID: String, configData: Data, reply: @escaping (Data?, NSError?) -> Void) {
-        _ = sessionID
-        do {
-            let config = try XPCPayloadCodec.decode(DecoderConfiguration.self, from: configData)
-            reply(try XPCPayloadCodec.encode(engine.runDecoder(config)), nil)
-        } catch {
-            reply(nil, error as NSError)
-        }
+        // Superseded by decode(requestData:samples:reply:): the helper does not hold the
+        // samples of a session, so it cannot decode by session ID.
+        _ = (sessionID, configData)
+        reply(nil, NSError(domain: "LogicFlowAcquisitionHelper.Decode", code: 11, userInfo: [
+            NSLocalizedDescriptionKey: "Quit and reopen LogicFlow to decode",
+            "details": "runDecoder(sessionID:) is no longer supported; the app must send the samples"
+        ]))
     }
 
     func exportCapture(sessionData: Data, exportConfigData: Data, destinationPath: String, reply: @escaping (Data?, NSError?) -> Void) {

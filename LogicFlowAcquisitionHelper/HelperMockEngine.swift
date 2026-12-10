@@ -102,31 +102,8 @@ final class HelperMockEngine {
         return nil
     }
 
-    func listAvailableDecoders() -> [DecoderDescriptor] {
-        [
-            DecoderDescriptor(id: "i2c", displayName: "I2C", requiredChannels: [.scl, .sda], optionalChannels: []),
-            DecoderDescriptor(id: "spi", displayName: "SPI", requiredChannels: [.clk, .mosi, .miso], optionalChannels: [.cs]),
-            DecoderDescriptor(id: "uart", displayName: "UART", requiredChannels: [.rx], optionalChannels: [.tx])
-        ]
-    }
-
-    func runDecoder(_ config: DecoderConfiguration) -> [DecoderAnnotation] {
-        switch config.decoderID {
-        case "i2c":
-            return [DecoderAnnotation(id: UUID(), decoderID: "i2c", title: "0x3C", detail: "Address 0x3C", startSample: 320, endSample: 760, laneTitle: "I2C")]
-        case "spi":
-            return [DecoderAnnotation(id: UUID(), decoderID: "spi", title: "0x9F", detail: "Read JEDEC ID", startSample: 540, endSample: 860, laneTitle: "SPI")]
-        case "uart":
-            return [DecoderAnnotation(id: UUID(), decoderID: "uart", title: "U", detail: "0x55 @ 115200", startSample: 420, endSample: 780, laneTitle: "UART")]
-        default:
-            return []
-        }
-    }
-
     func demoCapture() -> CaptureSession {
-        let samples = (0..<8192).map { index in
-            UInt16(((index / 16) % 2 == 0 ? 1 : 0) | (((index / 48) % 2 == 0 ? 1 : 0) << 1))
-        }
+        let samples = DemoSignalGenerator.samples(count: 8192, channelCount: 8, sampleRateHz: 8_000_000)
 
         return CaptureSession(
             id: UUID(),
@@ -172,7 +149,7 @@ final class HelperMockEngine {
     }
 
     private static func generateChunks(configuration: CaptureConfiguration) -> [LogicChunk] {
-        let samples = makeSampleBuffer(sampleCount: sampleCount(for: configuration), channelCount: configuration.channelCount)
+        let samples = DemoSignalGenerator.samples(count: sampleCount(for: configuration), channelCount: configuration.channelCount, sampleRateHz: configuration.sampleRateMHz * 1_000_000)
         let chunkSize = 512
         let sampleRateHz = configuration.sampleRateMHz * 1_000_000
         var chunks: [LogicChunk] = []
@@ -204,19 +181,4 @@ final class HelperMockEngine {
         }
     }
 
-    private static func makeSampleBuffer(sampleCount: Int, channelCount: Int) -> [UInt16] {
-        let activeChannelCount = max(channelCount, 1)
-
-        return (0..<sampleCount).map { index in
-            var sample: UInt16 = 0
-            for channel in 0..<activeChannelCount {
-                let period = max((channel + 1) * 16, 16)
-                let isHigh = ((index / period) + channel) % 2 == 0
-                if isHigh {
-                    sample |= UInt16(1 << channel)
-                }
-            }
-            return sample
-        }
-    }
 }

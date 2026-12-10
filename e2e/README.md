@@ -13,7 +13,7 @@ and the **LogicFlow** build. Rules for plans:
 | [analyzer-states.md](analyzer-states.md) | Analyzer connection and preparation, Diagnostics | yes | blocked: detection, firmware upload, re-enumeration, hotplug |
 | [capture.md](capture.md) | Capture | yes | blocked: edge trigger through libsigrok, accuracy, throughput |
 | [waveform.md](waveform.md) | Waveform | yes | — |
-| [decoding.md](decoding.md) | Decoding | yes (simulated events) | blocked: libsigrokdecode not wired |
+| [decoding.md](decoding.md) | Decoding | yes | not blocked |
 | [sessions-and-export.md](sessions-and-export.md) | Capture history, saving and quitting; Export | yes | — |
 
 ## Last execution

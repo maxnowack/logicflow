@@ -73,8 +73,8 @@ struct CaptureLimit: Codable, Equatable, Sendable {
 extension CaptureConfiguration {
     /// Upper bound for one capture. Samples are held in memory as `UInt16`,
     /// so this keeps a single capture at roughly 200 MB.
-    static let maximumSampleCount = 100_000_000
-    static let minimumDurationMilliseconds = 1
+    nonisolated static let maximumSampleCount = 100_000_000
+    nonisolated static let minimumDurationMilliseconds = 1
 
     nonisolated var sampleRateHz: Int { sampleRateMHz * 1_000_000 }
 
@@ -291,11 +291,106 @@ struct ExportResult: Codable, Equatable, Sendable {
     let format: ExportFormat
 }
 
+/// A protocol decoder as libsigrokdecode describes it.
+///
+/// The enum-based channel lists come from the first, simulated decoders and stay for
+/// helpers that predate `channels`; `allChannels` is what callers use.
 struct DecoderDescriptor: Identifiable, Codable, Equatable, Sendable {
     let id: String
     let displayName: String
     let requiredChannels: [DecoderChannelRole]
     let optionalChannels: [DecoderChannelRole]
+    var longName: String? = nil
+    var summary: String? = nil
+    var channels: [DecoderChannelSpec]? = nil
+    var options: [DecoderOptionSpec]? = nil
+    var annotationRows: [DecoderAnnotationRow]? = nil
+
+    /// The decoder's signals, required ones first.
+    nonisolated var allChannels: [DecoderChannelSpec] {
+        if let channels { return channels }
+        return requiredChannels.map { DecoderChannelSpec(id: $0.rawValue, name: $0.title, summary: "", isRequired: true) }
+            + optionalChannels.map { DecoderChannelSpec(id: $0.rawValue, name: $0.title, summary: "", isRequired: false) }
+    }
+
+    /// Rows shown unless the user picks others: everything except bit-level rows,
+    /// which hold about ten annotations per byte.
+    nonisolated var defaultVisibleRows: [String]? {
+        guard let rows = annotationRows, !rows.isEmpty else { return nil }
+        return rows.map(\.id).filter { !$0.hasSuffix("bits") }
+    }
+}
+
+struct DecoderChannelSpec: Identifiable, Codable, Equatable, Sendable {
+    /// The decoder's channel ID, e.g. `scl` or `rx`.
+    let id: String
+    let name: String
+    let summary: String
+    let isRequired: Bool
+
+    /// Words a channel name may contain to carry this signal.
+    nonisolated var nameHints: [String] {
+        if let role = DecoderChannelRole(rawValue: id) { return role.channelHints }
+        return [id.lowercased(), name.lowercased()]
+    }
+}
+
+struct DecoderOptionSpec: Identifiable, Codable, Equatable, Sendable {
+    let id: String
+    let summary: String
+    let defaultValue: DecoderOptionValue
+    /// The allowed values; empty when any value of the default's type is allowed.
+    let allowedValues: [DecoderOptionValue]
+}
+
+/// A decoder option value. libsigrokdecode options are strings, integers or numbers.
+enum DecoderOptionValue: Codable, Hashable, Sendable, CustomStringConvertible {
+    case string(String)
+    case integer(Int)
+    case number(Double)
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let value = try? container.decode(Int.self) {
+            self = .integer(value)
+        } else if let value = try? container.decode(Double.self) {
+            self = .number(value)
+        } else {
+            self = .string(try container.decode(String.self))
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .string(let value): try container.encode(value)
+        case .integer(let value): try container.encode(value)
+        case .number(let value): try container.encode(value)
+        }
+    }
+
+    nonisolated var description: String {
+        switch self {
+        case .string(let value): return value
+        case .integer(let value): return String(value)
+        case .number(let value): return String(value)
+        }
+    }
+
+    /// Parses user input into the kind of value `template` is.
+    nonisolated static func parse(_ text: String, like template: DecoderOptionValue) -> DecoderOptionValue? {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        switch template {
+        case .string: return .string(trimmed)
+        case .integer: return Int(trimmed).map { .integer($0) }
+        case .number: return Double(trimmed).map { .number($0) }
+        }
+    }
+}
+
+struct DecoderAnnotationRow: Identifiable, Codable, Equatable, Sendable {
+    let id: String
+    let summary: String
 }
 
 enum DecoderChannelRole: String, Codable, CaseIterable, Identifiable, Sendable {
@@ -310,7 +405,7 @@ enum DecoderChannelRole: String, Codable, CaseIterable, Identifiable, Sendable {
 
     var id: String { rawValue }
 
-    var title: String {
+    nonisolated var title: String {
         rawValue.uppercased()
     }
 
@@ -324,7 +419,7 @@ enum DecoderChannelRole: String, Codable, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    var channelHints: [String] {
+    nonisolated var channelHints: [String] {
         switch self {
         case .scl: return ["scl", "clk", "clock"]
         case .sda: return ["sda", "data"]
@@ -338,19 +433,121 @@ enum DecoderChannelRole: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// How one decoder runs on a capture. Saved in session files.
+///
+/// `channelMap` is the format of the first, simulated decoders; its role names are the
+/// channel IDs of the i2c, spi and uart decoders. `channels` replaces it.
 struct DecoderConfiguration: Codable, Equatable, Sendable {
     var decoderID: String
     var channelMap: [DecoderChannelRole: Int]
+    var channels: [String: Int]? = nil
+    var options: [String: DecoderOptionValue]? = nil
+    /// Annotation rows to keep; nil keeps the descriptor's default rows.
+    var visibleRows: [String]? = nil
+
+    /// Channel index per decoder channel ID.
+    nonisolated var assignments: [String: Int] {
+        if let channels { return channels }
+        return Dictionary(uniqueKeysWithValues: channelMap.map { ($0.key.rawValue, $0.value) })
+    }
+
+    /// Assigns a capture channel to a decoder channel, or clears it with nil.
+    nonisolated mutating func assign(_ channelID: String, to channel: Int?) {
+        var updated = assignments
+        updated[channelID] = channel
+        channels = updated
+        if let role = DecoderChannelRole(rawValue: channelID) {
+            channelMap[role] = channel
+        }
+    }
 }
 
 struct DecoderAnnotation: Identifiable, Codable, Equatable, Sendable {
     let id: UUID
     let decoderID: String
+    /// The decoder's longest text for this event.
     let title: String
     let detail: String
     let startSample: Int
     let endSample: Int
     let laneTitle: String
+    /// The decoder's annotation row, e.g. `addr-data`.
+    var rowID: String? = nil
+    /// Shorter texts for the same event, longest first, for narrow boxes.
+    var alternateTitles: [String]? = nil
+}
+
+/// The outcome of one decoder run.
+struct DecodeResult: Codable, Equatable, Sendable {
+    let annotations: [DecoderAnnotation]
+    /// True when the run stopped at `DecodeRequest.annotationLimit`.
+    let truncated: Bool
+}
+
+/// What the app sends the helper to decode; the samples travel next to it.
+struct DecodeRequest: Codable, Equatable, Sendable {
+    let decoderID: String
+    let displayName: String
+    let channels: [String: Int]
+    let options: [String: DecoderOptionValue]
+    let visibleRows: [String]?
+    let sampleRateHz: Int
+    /// Bytes per sample in the packed sample data: 1 up to 8 channels, else 2.
+    let unitSize: Int
+    let annotationLimit: Int
+
+    /// Most annotations one decode keeps; the rest of the capture is not decoded.
+    nonisolated static let defaultAnnotationLimit = 500_000
+
+    nonisolated init(
+        decoderID: String,
+        displayName: String,
+        channels: [String: Int],
+        options: [String: DecoderOptionValue],
+        visibleRows: [String]?,
+        sampleRateHz: Int,
+        unitSize: Int,
+        annotationLimit: Int
+    ) {
+        self.decoderID = decoderID
+        self.displayName = displayName
+        self.channels = channels
+        self.options = options
+        self.visibleRows = visibleRows
+        self.sampleRateHz = sampleRateHz
+        self.unitSize = unitSize
+        self.annotationLimit = annotationLimit
+    }
+
+    /// The request for running `configuration` on `session`.
+    nonisolated init(session: CaptureSession, configuration: DecoderConfiguration, descriptor: DecoderDescriptor, annotationLimit: Int = defaultAnnotationLimit) {
+        self.init(
+            decoderID: configuration.decoderID,
+            displayName: descriptor.displayName,
+            channels: configuration.assignments,
+            options: configuration.options ?? [:],
+            visibleRows: configuration.visibleRows ?? descriptor.defaultVisibleRows,
+            sampleRateHz: session.sampleRateHz,
+            unitSize: session.channelCount > 8 ? 2 : 1,
+            annotationLimit: annotationLimit
+        )
+    }
+
+    /// Samples as libsigrokdecode reads them: `unitSize` little-endian bytes each.
+    nonisolated static func packedSamples(_ samples: [UInt16], unitSize: Int) -> Data {
+        if unitSize == 1 {
+            return Data(samples.map { UInt8(truncatingIfNeeded: $0) })
+        }
+        var data = Data(count: samples.count * 2)
+        data.withUnsafeMutableBytes { raw in
+            let bytes = raw.bindMemory(to: UInt8.self)
+            for (index, sample) in samples.enumerated() {
+                bytes[index * 2] = UInt8(truncatingIfNeeded: sample)
+                bytes[index * 2 + 1] = UInt8(truncatingIfNeeded: sample >> 8)
+            }
+        }
+        return data
+    }
 }
 
 /// What the primary button of an error alert actually does.

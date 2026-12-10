@@ -13,7 +13,8 @@ protocol AcquisitionServing: Sendable {
     func stopCapture(sessionID: UUID) async throws
     func cancelCapture(sessionID: UUID) async
     func listAvailableDecoders() async -> [DecoderDescriptor]
-    func runDecoder(sessionID: UUID, decoderConfig: DecoderConfiguration) async throws -> [DecoderAnnotation]
+    /// Decodes `session` with libsigrokdecode in the helper.
+    func decode(session: CaptureSession, request: DecodeRequest) async throws -> DecodeResult
     func exportCapture(session: CaptureSession, exportConfig: ExportConfiguration, destinationURL: URL) async throws -> ExportResult
     func loadDemoCapture() async throws -> CaptureSession
     func setScenario(_ scenario: MockDeviceScenario) async
@@ -235,20 +236,20 @@ actor MockAcquisitionService: AcquisitionServing {
         [
             DecoderDescriptor(id: "i2c", displayName: "I2C", requiredChannels: [.scl, .sda], optionalChannels: []),
             DecoderDescriptor(id: "spi", displayName: "SPI", requiredChannels: [.clk, .mosi, .miso], optionalChannels: [.cs]),
-            DecoderDescriptor(id: "uart", displayName: "UART", requiredChannels: [.rx], optionalChannels: [.tx])
+            // As libsigrokdecode describes it: both UART lines are optional.
+            DecoderDescriptor(
+                id: "uart", displayName: "UART", requiredChannels: [], optionalChannels: [.rx, .tx],
+                channels: [
+                    DecoderChannelSpec(id: "rx", name: "RX", summary: "UART receive line", isRequired: false),
+                    DecoderChannelSpec(id: "tx", name: "TX", summary: "UART transmit line", isRequired: false)
+                ]
+            )
         ]
     }
 
-    func runDecoder(sessionID: UUID, decoderConfig: DecoderConfiguration) async throws -> [DecoderAnnotation] {
-        guard capturePlans[sessionID] != nil || !sessionID.uuidString.isEmpty else {
-            throw Self.recoverableError(
-                title: "Decoder session unavailable",
-                body: "The capture session is no longer available for decoding.",
-                diagnostics: "Missing session for decoder run"
-            )
-        }
-
-        return Self.mockAnnotations(for: decoderConfig)
+    func decode(session: CaptureSession, request: DecodeRequest) async throws -> DecodeResult {
+        // Test double: fixed annotations, not a decode of `session`.
+        DecodeResult(annotations: Self.mockAnnotations(forDecoderID: request.decoderID), truncated: false)
     }
 
     func exportCapture(session: CaptureSession, exportConfig: ExportConfiguration, destinationURL: URL) async throws -> ExportResult {
@@ -276,7 +277,7 @@ actor MockAcquisitionService: AcquisitionServing {
     }
 
     nonisolated private static func generateChunks(configuration: CaptureConfiguration) -> [LogicChunk] {
-        let samples = DemoCaptureFactory.makeSampleBuffer(sampleCount: sampleCount(for: configuration), channelCount: configuration.channelCount)
+        let samples = DemoSignalGenerator.samples(count: sampleCount(for: configuration), channelCount: configuration.channelCount, sampleRateHz: configuration.sampleRateMHz * 1_000_000)
         let chunkSize = 512
         let sampleRateHz = configuration.sampleRateMHz * 1_000_000
         var chunks: [LogicChunk] = []
@@ -308,8 +309,8 @@ actor MockAcquisitionService: AcquisitionServing {
         }
     }
 
-    nonisolated private static func mockAnnotations(for configuration: DecoderConfiguration) -> [DecoderAnnotation] {
-        switch configuration.decoderID {
+    nonisolated private static func mockAnnotations(forDecoderID decoderID: String) -> [DecoderAnnotation] {
+        switch decoderID {
         case "i2c":
             return [
                 DecoderAnnotation(id: UUID(), decoderID: "i2c", title: "START", detail: "I2C START", startSample: 320, endSample: 360, laneTitle: "I2C"),
@@ -437,17 +438,13 @@ final actor CompositeAcquisitionService: AcquisitionServing {
         await fallback.cancelCapture(sessionID: fallbackSessionID)
     }
 
+    // Decoding never falls back to the mock: a failed real decode must not show invented bytes.
     func listAvailableDecoders() async -> [DecoderDescriptor] {
-        let decoders = await primary.listAvailableDecoders()
-        return decoders.isEmpty ? await fallback.listAvailableDecoders() : decoders
+        await primary.listAvailableDecoders()
     }
 
-    func runDecoder(sessionID: UUID, decoderConfig: DecoderConfiguration) async throws -> [DecoderAnnotation] {
-        do {
-            return try await primary.runDecoder(sessionID: sessionID, decoderConfig: decoderConfig)
-        } catch {
-            return try await fallback.runDecoder(sessionID: sessionID, decoderConfig: decoderConfig)
-        }
+    func decode(session: CaptureSession, request: DecodeRequest) async throws -> DecodeResult {
+        try await primary.decode(session: session, request: request)
     }
 
     func exportCapture(session: CaptureSession, exportConfig: ExportConfiguration, destinationURL: URL) async throws -> ExportResult {

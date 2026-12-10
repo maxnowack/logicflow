@@ -4,6 +4,9 @@ import SwiftUI
 /// and what the decoders found. Files and capture controls live in menus and the
 /// capture strip, not here.
 struct SidebarView: View {
+    /// A real decode yields hundreds of thousands of events; the list shows the first ones.
+    static let listedEventLimit = 1_000
+
     @ObservedObject var model: AppModel
 
     var body: some View {
@@ -41,15 +44,15 @@ struct SidebarView: View {
             }
 
             if let session = model.currentSession, !session.annotations.isEmpty {
-                Section("Decoded Events") {
-                    ForEach(session.annotations) { annotation in
+                Section {
+                    ForEach(session.annotations.prefix(Self.listedEventLimit)) { annotation in
                         Button {
                             model.focus(on: annotation)
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("\(annotation.laneTitle)  \(annotation.title)")
                                     .font(.system(.callout, design: .monospaced).weight(.semibold))
-                                Text("\(annotation.detail) · \(AppModel.durationText(seconds: Double(annotation.startSample) / Double(max(session.sampleRateHz, 1))))")
+                                Text((annotation.detail == annotation.title ? "" : "\(annotation.detail) · ") + AppModel.durationText(seconds: Double(annotation.startSample) / Double(max(session.sampleRateHz, 1))))
                                     .font(.footnote)
                                     .foregroundStyle(.secondary)
                             }
@@ -58,6 +61,12 @@ struct SidebarView: View {
                         }
                         .buttonStyle(.plain)
                         .help("Show this event in the waveform")
+                    }
+                } header: {
+                    Text("Decoded Events")
+                } footer: {
+                    if session.annotations.count > Self.listedEventLimit {
+                        Text("The first \(Self.listedEventLimit.formatted()) of \(session.annotations.count.formatted()) events. Zoom the waveform to see the rest.")
                     }
                 }
             }
@@ -152,52 +161,43 @@ struct SidebarView: View {
     }
 }
 
-/// Picks a protocol and which channel carries each of its signals, then decodes.
+/// Picks a protocol, which channel carries each of its signals and its options, then decodes.
 struct DecoderSetupView: View {
     @ObservedObject var model: AppModel
+    @State private var search = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             Text("Decode")
                 .font(.headline)
 
-            Picker("Protocol", selection: Binding(
-                get: { model.selectedDecoderID ?? model.availableDecoders.first?.id ?? "" },
-                set: { model.selectDecoderInSetup($0) }
-            )) {
-                ForEach(model.availableDecoders) { decoder in
-                    Text(decoder.displayName).tag(decoder.id)
-                }
-            }
-            .frame(width: 240)
-
-            if let descriptor, let draft = model.decoderDraft {
-                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
-                    ForEach(descriptor.requiredChannels + descriptor.optionalChannels) { role in
-                        GridRow {
-                            Text(role.title + (descriptor.optionalChannels.contains(role) ? " (optional)" : ""))
-                                .font(.system(.body, design: .monospaced))
-                            Picker(role.title, selection: binding(for: role, draft: draft)) {
-                                if descriptor.optionalChannels.contains(role) {
-                                    Text("Not used").tag(-1)
-                                }
-                                ForEach(0..<(model.currentSession?.channelCount ?? 8), id: \.self) { channel in
-                                    Text(model.channelName(channel)).tag(channel)
-                                }
-                            }
-                            .labelsHidden()
-                            .frame(width: 140)
+            if model.availableDecoders.isEmpty {
+                ContentUnavailableView(
+                    "Protocol decoding is unavailable",
+                    systemImage: "exclamationmark.triangle",
+                    description: Text("Quit and reopen LogicFlow. Help ▸ Copy Diagnostics collects details for a bug report.")
+                )
+                .frame(height: 200)
+            } else {
+                HStack(alignment: .top, spacing: 16) {
+                    decoderList
+                    if let descriptor, let draft = model.decoderDraft {
+                        ScrollView {
+                            settings(descriptor: descriptor, draft: draft)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
+                        .frame(width: 360, height: 420)
                     }
                 }
-
-                Text("Channels still called D0, D1 … are renamed to their signal, so you can see the mapping in the waveform.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
 
             HStack {
+                if model.isDecoding {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("Decoding…")
+                        .foregroundStyle(.secondary)
+                }
                 Spacer()
                 Button("Cancel") {
                     model.isDecoderSetupPresented = false
@@ -208,27 +208,182 @@ struct DecoderSetupView: View {
                     Task { await model.runDecoder(draft) }
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(model.decoderDraft == nil)
+                .disabled(model.decoderDraft == nil || model.isDecoding)
             }
         }
         .padding(18)
-        .frame(width: 340)
+    }
+
+    private var decoderList: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            TextField("Search protocols", text: $search)
+                .textFieldStyle(.roundedBorder)
+                .accessibilityLabel("Search protocols")
+            List(filteredDecoders, selection: Binding(
+                get: { model.decoderDraft?.decoderID },
+                set: { if let id = $0 { model.selectDecoderInSetup(id) } }
+            )) { decoder in
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(decoder.displayName)
+                    if let longName = decoder.longName, longName != decoder.displayName {
+                        Text(longName)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                .tag(decoder.id)
+                .accessibilityElement(children: .combine)
+            }
+            .listStyle(.bordered)
+            .accessibilityLabel("Protocols")
+        }
+        .frame(width: 230, height: 448)
+    }
+
+    private var filteredDecoders: [DecoderDescriptor] {
+        let query = search.trimmingCharacters(in: .whitespaces)
+        guard !query.isEmpty else { return model.availableDecoders }
+        return model.availableDecoders.filter { decoder in
+            [decoder.id, decoder.displayName, decoder.longName ?? "", decoder.summary ?? ""]
+                .contains { $0.localizedCaseInsensitiveContains(query) }
+        }
+    }
+
+    @ViewBuilder
+    private func settings(descriptor: DecoderDescriptor, draft: DecoderConfiguration) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(descriptor.longName ?? descriptor.displayName)
+                    .font(.title3.weight(.semibold))
+                if let summary = descriptor.summary, !summary.isEmpty {
+                    Text(summary)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            section("Signals") {
+                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
+                    ForEach(descriptor.allChannels) { channel in
+                        GridRow {
+                            Text(channel.name + (channel.isRequired ? "" : " (optional)"))
+                                .help(channel.summary)
+                            Picker(channel.name, selection: channelBinding(channel.id, draft: draft)) {
+                                if !channel.isRequired {
+                                    Text("Not used").tag(-1)
+                                }
+                                ForEach(0..<(model.currentSession?.channelCount ?? 8), id: \.self) { index in
+                                    Text(model.channelName(index)).tag(index)
+                                }
+                            }
+                            .labelsHidden()
+                            .frame(width: 140)
+                        }
+                    }
+                }
+                Text("Channels still called D0, D1 … are renamed to their signal, so you can see the mapping in the waveform.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if let options = descriptor.options, !options.isEmpty {
+                section("Options") {
+                    Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
+                        ForEach(options) { option in
+                            GridRow {
+                                Text(option.summary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                optionControl(option, draft: draft)
+                                    .frame(width: 140)
+                            }
+                        }
+                    }
+                }
+            }
+
+            if let rows = descriptor.annotationRows, rows.count > 1 {
+                section("Lanes") {
+                    ForEach(rows) { row in
+                        Toggle(row.summary, isOn: rowBinding(row.id, descriptor: descriptor, draft: draft))
+                    }
+                }
+            }
+        }
+    }
+
+    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+            content()
+        }
+    }
+
+    @ViewBuilder
+    private func optionControl(_ option: DecoderOptionSpec, draft: DecoderConfiguration) -> some View {
+        let binding = optionBinding(option, draft: draft)
+        if option.allowedValues.isEmpty {
+            TextField(option.summary, text: Binding(
+                get: { binding.wrappedValue.description },
+                set: { text in
+                    if let value = DecoderOptionValue.parse(text, like: option.defaultValue) {
+                        binding.wrappedValue = value
+                    }
+                }
+            ))
+            .labelsHidden()
+            .textFieldStyle(.roundedBorder)
+        } else {
+            Picker(option.summary, selection: binding) {
+                ForEach(option.allowedValues, id: \.self) { value in
+                    Text(value.description).tag(value)
+                }
+            }
+            .labelsHidden()
+        }
     }
 
     private var descriptor: DecoderDescriptor? {
         model.availableDecoders.first { $0.id == model.decoderDraft?.decoderID }
     }
 
-    private func binding(for role: DecoderChannelRole, draft: DecoderConfiguration) -> Binding<Int> {
+    private func channelBinding(_ channelID: String, draft: DecoderConfiguration) -> Binding<Int> {
         Binding(
-            get: { model.decoderDraft?.channelMap[role] ?? -1 },
+            get: { model.decoderDraft?.assignments[channelID] ?? -1 },
             set: { channel in
                 var updated = model.decoderDraft ?? draft
-                if channel < 0 {
-                    updated.channelMap[role] = nil
-                } else {
-                    updated.channelMap[role] = channel
-                }
+                updated.assign(channelID, to: channel < 0 ? nil : channel)
+                model.decoderDraft = updated
+            }
+        )
+    }
+
+    private func optionBinding(_ option: DecoderOptionSpec, draft: DecoderConfiguration) -> Binding<DecoderOptionValue> {
+        Binding(
+            get: { model.decoderDraft?.options?[option.id] ?? option.defaultValue },
+            set: { value in
+                var updated = model.decoderDraft ?? draft
+                var options = updated.options ?? [:]
+                options[option.id] = value == option.defaultValue ? nil : value
+                updated.options = options
+                model.decoderDraft = updated
+            }
+        )
+    }
+
+    private func rowBinding(_ rowID: String, descriptor: DecoderDescriptor, draft: DecoderConfiguration) -> Binding<Bool> {
+        let current = { (model.decoderDraft ?? draft).visibleRows ?? descriptor.defaultVisibleRows ?? [] }
+        return Binding(
+            get: { current().contains(rowID) },
+            set: { isOn in
+                var rows = current().filter { $0 != rowID }
+                if isOn { rows.append(rowID) }
+                var updated = model.decoderDraft ?? draft
+                updated.visibleRows = rows
                 model.decoderDraft = updated
             }
         )

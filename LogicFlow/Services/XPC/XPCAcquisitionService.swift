@@ -153,10 +153,23 @@ final class XPCAcquisitionService: AcquisitionServing {
         }
     }
 
-    func runDecoder(sessionID: UUID, decoderConfig: DecoderConfiguration) async throws -> [DecoderAnnotation] {
-        let data = try XPCPayloadCodec.encode(decoderConfig)
-        return try await request { proxy, reply in
-            proxy.runDecoder(sessionID: sessionID.uuidString, configData: data, reply: reply)
+    func decode(session: CaptureSession, request decodeRequest: DecodeRequest) async throws -> DecodeResult {
+        let requestData = try XPCPayloadCodec.encode(decodeRequest)
+        let samples = DecodeRequest.packedSamples(session.samples, unitSize: decodeRequest.unitSize)
+        do {
+            return try await request { proxy, reply in
+                proxy.decode(requestData: requestData, samples: samples, reply: reply)
+            }
+        } catch let error as NSError where error.domain == "LogicFlowAcquisitionHelper.Decode" {
+            // Decoder failures concern the chosen channels or options, never the analyzer.
+            throw UserPresentableError(
+                title: error.localizedDescription,
+                body: "Check that each signal is on the right channel and that the options match the bus, then decode again.",
+                primaryAction: "Choose Channels",
+                secondaryAction: "Copy Details",
+                diagnostics: (error.userInfo["details"] as? String) ?? String(describing: error),
+                recoveryAction: .reviewDecoderChannels
+            )
         }
     }
 

@@ -54,3 +54,4 @@ able to tell what was decided without opening the file.
 - [0005 – Zoomed-out waveforms are drawn from an exact transition index](0005-waveforms-are-drawn-from-an-exact-transition-index.md)
 - [0006 – Sessions are saved as JSON `.logicflowsession` files](0006-sessions-are-saved-as-json-files.md)
 - [0007 – LogicFlow is GPL-3.0-or-later and distributed outside the Mac App Store](0007-logicflow-is-gpl-and-distributed-outside-the-app-store.md)
+- [0008 – Protocol decoding runs libsigrokdecode with a bundled Python in the helper](0008-protocol-decoding-runs-libsigrokdecode-with-a-bundled-python-in-the-helper.md)

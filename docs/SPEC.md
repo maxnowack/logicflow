@@ -75,11 +75,19 @@ exposing sigrok's internals (ADR 0004).
 
 ### Decoding
 
-- *Decode…* (⇧⌘D) opens a sheet: protocol (I2C, SPI, UART) and one
-  channel per signal role, prefilled by name match or default.
-- Channels still called D0…D7 are renamed to their role (SCL, SDA, …).
-- Events appear in a decoder lane under the channels and as a clickable
-  list in the inspector; the view jumps to the first event.
+- *Decode…* (⇧⌘D) opens a sheet with every protocol libsigrokdecode can
+  run on logic samples (about 100), searchable by name. For the selected
+  protocol it shows one channel picker per signal (optional signals can
+  be "Not used"), its options with their defaults, and its lanes; bit
+  lanes are off by default.
+- Signals are prefilled by channel name, then by convention, skipping
+  channels the user already named for another signal.
+- Channels still called D0…D7 are renamed to their signal (SCL, SDA, …).
+- Events appear in one lane per decoder row under the channels and as a
+  clickable list in the inspector (the first 1,000); the view jumps to the
+  first event. Dense events merge into a bar until zoomed in.
+- A decode stops after 500,000 events and says so; the user selects a
+  shorter capture to decode the rest.
 - A decoder that cannot run on the mapping is a usage error: it explains
   the fix and never blocks capturing.
 - Verified by: `e2e/decoding.md`.
@@ -110,8 +118,9 @@ exposing sigrok's internals (ADR 0004).
 
 ## Known limitations
 
-- **Decoding is simulated.** I2C, SPI and UART events come from the
-  helper's mock engine; the `libsigrokdecode` path is not wired yet.
+- Only decoders that read logic samples directly are offered; stacking a
+  decoder on another one's output (e.g. an EEPROM on I2C) is not
+  supported yet.
 - **Not verified on hardware:** analyzer detection, firmware upload,
   edge trigger through libsigrok, capture accuracy and throughput, hotplug
   recovery.

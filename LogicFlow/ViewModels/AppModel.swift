@@ -60,6 +60,8 @@ final class AppModel: ObservableObject {
     @Published var renamingChannelIndex: Int?
     @Published var isDecoderSetupPresented = false
     @Published var decoderDraft: DecoderConfiguration?
+    /// True while a decoder runs in the helper.
+    @Published private(set) var isDecoding = false
     /// Incremented when the capture settings should take keyboard focus.
     @Published private(set) var captureSettingsFocusRequest = 0
 
@@ -787,28 +789,39 @@ final class AppModel: ObservableObject {
             return nil
         }
 
-        var channelMap: [DecoderChannelRole: Int] = [:]
+        var configuration = DecoderConfiguration(decoderID: decoderID, channelMap: [:], channels: [:])
+        var used = Set<Int>()
         let labels = session.channelLabels.map { $0.lowercased() }
 
-        for role in descriptor.requiredChannels + descriptor.optionalChannels {
+        for channel in descriptor.allChannels {
             if let index = labels.enumerated().first(where: { offset, label in
-                !channelMap.values.contains(offset) && role.channelHints.contains { label.contains($0) }
+                !used.contains(offset) && channel.nameHints.contains { !$0.isEmpty && label.contains($0) }
             })?.offset {
-                channelMap[role] = index
+                configuration.assign(channel.id, to: index)
+                used.insert(index)
             }
         }
 
-        for role in descriptor.requiredChannels where channelMap[role] == nil {
-            let fallback = role.fallbackChannel
-            let candidate = channelMap.values.contains(fallback)
-                ? (0..<session.channelCount).first { !channelMap.values.contains($0) }
-                : fallback
+        // Required signals without a matching name take the conventional channel, else the next
+        // free one. A decoder whose signals are all optional (UART: RX and TX) gets its first.
+        let hasRequired = descriptor.allChannels.contains { $0.isRequired }
+        let needsChannel: (DecoderChannelSpec) -> Bool = { channel in
+            hasRequired ? channel.isRequired : channel.id == descriptor.allChannels.first?.id
+        }
+        for channel in descriptor.allChannels where needsChannel(channel) && configuration.assignments[channel.id] == nil && (hasRequired || configuration.assignments.isEmpty) {
+            // A channel the user renamed belongs to another signal; take it only when nothing else is free.
+            let renamed = Set(labels.indices.filter { labels[$0] != "d\($0)" })
+            let conventional = DecoderChannelRole(rawValue: channel.id)?.fallbackChannel
+            let candidate = conventional.flatMap { used.contains($0) || renamed.contains($0) ? nil : $0 }
+                ?? (0..<session.channelCount).first { !used.contains($0) && !renamed.contains($0) }
+                ?? (0..<session.channelCount).first { !used.contains($0) }
             if let candidate, candidate < session.channelCount {
-                channelMap[role] = candidate
+                configuration.assign(channel.id, to: candidate)
+                used.insert(candidate)
             }
         }
 
-        return DecoderConfiguration(decoderID: decoderID, channelMap: channelMap)
+        return configuration
     }
 
     /// Opens the decoder setup with the best-guess channel mapping filled in.
@@ -835,20 +848,37 @@ final class AppModel: ObservableObject {
         guard let session = currentSession,
               let descriptor = availableDecoders.first(where: { $0.id == config.decoderID }) else { return }
 
-        let missing = descriptor.requiredChannels.filter { config.channelMap[$0] == nil }
+        let missing = descriptor.allChannels.filter { $0.isRequired && config.assignments[$0.id] == nil }
         guard missing.isEmpty else {
             handle(error: UserPresentableError(
                 title: "Choose channels for \(descriptor.displayName)",
-                body: "Pick which channel carries \(missing.map(\.title).joined(separator: " and ")).",
+                body: "Pick which channel carries \(missing.map(\.name).joined(separator: " and ")).",
                 primaryAction: "Choose Channels",
-                diagnostics: "Missing roles: \(missing.map(\.rawValue).joined(separator: ","))",
+                diagnostics: "Missing channels: \(missing.map(\.id).joined(separator: ","))",
                 recoveryAction: .reviewDecoderChannels
             ), fatal: false)
             return
         }
 
+        guard !config.assignments.isEmpty else {
+            handle(error: UserPresentableError(
+                title: "Choose channels for \(descriptor.displayName)",
+                body: "Pick which channel carries at least one of its signals.",
+                primaryAction: "Choose Channels",
+                diagnostics: "No channel assigned",
+                recoveryAction: .reviewDecoderChannels
+            ), fatal: false)
+            return
+        }
+
+        isDecoding = true
+        defer { isDecoding = false }
+        showStatusMessage("Decoding \(descriptor.displayName)…")
+
         do {
-            let annotations = try await service.runDecoder(sessionID: session.id, decoderConfig: config)
+            let request = DecodeRequest(session: session, configuration: config, descriptor: descriptor)
+            let result = try await service.decode(session: session, request: request)
+            let annotations = result.annotations
             guard var updatedSession = currentSession, updatedSession.id == session.id else { return }
             registerSessionUndo("Decode \(descriptor.displayName)")
             updatedSession.annotations.removeAll { $0.decoderID == config.decoderID }
@@ -857,10 +887,11 @@ final class AppModel: ObservableObject {
             updatedSession.activeDecoders.removeAll { $0.decoderID == config.decoderID }
             updatedSession.activeDecoders.append(config)
 
-            // Name untouched channels after their role, so the mapping stays visible.
-            for (role, channel) in config.channelMap where updatedSession.channelLabels.indices.contains(channel) {
+            // Name untouched channels after their signal, so the mapping stays visible.
+            let names = Dictionary(uniqueKeysWithValues: descriptor.allChannels.map { ($0.id, $0.name) })
+            for (channelID, channel) in config.assignments where updatedSession.channelLabels.indices.contains(channel) {
                 if updatedSession.channelLabels[channel] == "D\(channel)" {
-                    updatedSession.channelLabels[channel] = role.title
+                    updatedSession.channelLabels[channel] = (names[channelID] ?? channelID).uppercased()
                 }
             }
 
@@ -873,9 +904,12 @@ final class AppModel: ObservableObject {
                 if let first = annotations.first {
                     focus(on: first)
                 }
-                showStatusMessage("\(descriptor.displayName): \(annotations.count) event\(annotations.count == 1 ? "" : "s") decoded")
+                let count = annotations.count.formatted()
+                showStatusMessage(result.truncated
+                    ? "\(descriptor.displayName): stopped after \(count) events; select a shorter capture to decode the rest"
+                    : "\(descriptor.displayName): \(count) event\(annotations.count == 1 ? "" : "s") decoded")
             }
-            log(category: "decode", message: "Ran decoder \(config.decoderID) with \(annotations.count) annotations")
+            log(category: "decode", message: "Ran decoder \(config.decoderID) with \(annotations.count) annotations, truncated=\(result.truncated)")
         } catch {
             handle(error: error, fatal: false)
         }

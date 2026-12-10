@@ -534,10 +534,12 @@ side of it.
   `swift test`. Mark value types and helpers that run off the main actor
   `nonisolated` explicitly.
 - **(MUST)** Install `libsigrok` and `libsigrokdecode` with Homebrew
-  before building the `LogicFlow` scheme. A build phase copies the dylibs
-  from `/opt/homebrew/opt/…` into the helper's `Contents/Frameworks` and
-  rewrites their install names; a missing library is skipped silently and
-  only shows at runtime as "no analyzer".
+  before building. `scripts/bundle-helper-runtime.sh` copies them, their
+  whole dylib closure, the Python framework libsigrokdecode links and the
+  decoders into the helper, and fails the build when a library is missing
+  or a Homebrew path survives. **(MUST NOT)** Bundle a library by any
+  other route: a dylib copied by hand keeps its `/opt/homebrew` reference,
+  and the app then works only on a Mac with the same Homebrew setup.
 - **(MUST)** Build into your own derived-data directory
   (`-derivedDataPath <scratch>/dd`), never the user's default one, and take
   the machine's build lock first where the machine has one (see the user's

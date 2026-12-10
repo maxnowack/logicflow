@@ -12,6 +12,9 @@ import Foundation
     func cancelCapture(sessionID: String, reply: @escaping (NSError?) -> Void)
     func listAvailableDecoders(reply: @escaping (Data?, NSError?) -> Void)
     func runDecoder(sessionID: String, configData: Data, reply: @escaping (Data?, NSError?) -> Void)
+    /// Decodes `samples` (packed per `DecodeRequest.unitSize`) with libsigrokdecode.
+    /// Replies with an encoded `DecodeResult`. Replaces `runDecoder`, which a stale helper still offers.
+    func decode(requestData: Data, samples: Data, reply: @escaping (Data?, NSError?) -> Void)
     func exportCapture(sessionData: Data, exportConfigData: Data, destinationPath: String, reply: @escaping (Data?, NSError?) -> Void)
     func loadDemoCapture(reply: @escaping (Data?, NSError?) -> Void)
     func getBridgeStatus(reply: @escaping (Data?, NSError?) -> Void)

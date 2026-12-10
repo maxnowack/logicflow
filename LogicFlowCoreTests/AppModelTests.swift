@@ -106,6 +106,35 @@ final class AppModelTests: XCTestCase {
         #endif
     }
 
+    /// libsigrokdecode's UART has only optional lines; the first one still gets a channel.
+    func testAutoMappingAssignsFirstChannelOfOptionalOnlyDecoder() async throws {
+        let service = MockAcquisitionService(initialScenario: .readyDevice)
+        let model = await MainActor.run { AppModel(service: service, documentStore: SessionDocumentStore()) }
+
+        await model.handleLaunch()
+        await model.startCapture()
+        let config = await MainActor.run { model.autoMap(decoderID: "uart") }
+
+        XCTAssertEqual(config?.assignments, ["rx": 0])
+    }
+
+    /// A channel already renamed for another decoder is not reused as a fallback.
+    func testAutoMappingSkipsChannelsRenamedForAnotherSignal() async throws {
+        let service = MockAcquisitionService(initialScenario: .readyDevice)
+        let model = await MainActor.run { AppModel(service: service, documentStore: SessionDocumentStore()) }
+
+        await model.handleLaunch()
+        await model.startCapture()
+        let config = await MainActor.run { () -> DecoderConfiguration? in
+            model.renameChannel(0, to: "RX")
+            return model.autoMap(decoderID: "i2c")
+        }
+
+        XCTAssertNotEqual(config?.assignments["scl"], 0)
+        XCTAssertNotEqual(config?.assignments["sda"], 0)
+        XCTAssertNotEqual(config?.assignments["scl"], config?.assignments["sda"])
+    }
+
     func testRunningDecoderAddsAnnotationsToSession() async throws {
         let service = MockAcquisitionService(initialScenario: .readyDevice)
         let model = await MainActor.run { AppModel(service: service, documentStore: SessionDocumentStore()) }
@@ -270,9 +299,9 @@ private actor ScriptedAcquisitionService: AcquisitionServing {
         [DecoderDescriptor(id: "uart", displayName: "UART", requiredChannels: [.rx], optionalChannels: [.tx])]
     }
 
-    func runDecoder(sessionID: UUID, decoderConfig: DecoderConfiguration) async throws -> [DecoderAnnotation] {
-        _ = sessionID
-        return [DecoderAnnotation(id: UUID(), decoderID: decoderConfig.decoderID, title: "TEST", detail: "Scripted annotation", startSample: 1, endSample: 4, laneTitle: "TEST")]
+    func decode(session: CaptureSession, request: DecodeRequest) async throws -> DecodeResult {
+        _ = session
+        return DecodeResult(annotations: [DecoderAnnotation(id: UUID(), decoderID: request.decoderID, title: "TEST", detail: "Scripted annotation", startSample: 1, endSample: 4, laneTitle: "TEST")], truncated: false)
     }
 
     func exportCapture(session: CaptureSession, exportConfig: ExportConfiguration, destinationURL: URL) async throws -> ExportResult {
@@ -339,10 +368,9 @@ private struct FailingScanService: AcquisitionServing {
         [DecoderDescriptor(id: "uart", displayName: "UART", requiredChannels: [.rx], optionalChannels: [.tx])]
     }
 
-    func runDecoder(sessionID: UUID, decoderConfig: DecoderConfiguration) async throws -> [DecoderAnnotation] {
-        _ = sessionID
-        _ = decoderConfig
-        return []
+    func decode(session: CaptureSession, request: DecodeRequest) async throws -> DecodeResult {
+        _ = (session, request)
+        return DecodeResult(annotations: [], truncated: false)
     }
 
     func exportCapture(session: CaptureSession, exportConfig: ExportConfiguration, destinationURL: URL) async throws -> ExportResult {

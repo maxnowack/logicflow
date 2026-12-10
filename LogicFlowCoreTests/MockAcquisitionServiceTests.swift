@@ -101,10 +101,13 @@ final class MockAcquisitionServiceTests: XCTestCase {
 
         XCTAssertEqual(decoders.map(\.id), ["i2c", "spi", "uart"])
 
-        let annotations = try await service.runDecoder(
-            sessionID: UUID(),
-            decoderConfig: DecoderConfiguration(decoderID: "i2c", channelMap: [.scl: 0, .sda: 1])
-        )
+        let session = DemoCaptureFactory.makeDemoSession(sampleCount: 1024)
+        let configuration = DecoderConfiguration(decoderID: "i2c", channelMap: [.scl: 0, .sda: 1])
+        let descriptor = try XCTUnwrap(decoders.first { $0.id == "i2c" })
+        let annotations = try await service.decode(
+            session: session,
+            request: DecodeRequest(session: session, configuration: configuration, descriptor: descriptor)
+        ).annotations
 
         XCTAssertFalse(annotations.isEmpty)
         XCTAssertEqual(annotations.first?.decoderID, "i2c")

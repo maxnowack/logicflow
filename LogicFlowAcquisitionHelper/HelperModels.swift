@@ -102,9 +102,13 @@ enum DecoderChannelRole: String, Codable {
     case tx
 }
 
+// Field for field the same as `LogicFlow/Models/LogicFlowModels.swift`.
 struct DecoderConfiguration: Codable {
     var decoderID: String
     var channelMap: [DecoderChannelRole: Int]
+    var channels: [String: Int]? = nil
+    var options: [String: DecoderOptionValue]? = nil
+    var visibleRows: [String]? = nil
 }
 
 struct DecoderAnnotation: Codable {
@@ -115,6 +119,69 @@ struct DecoderAnnotation: Codable {
     let startSample: Int
     let endSample: Int
     let laneTitle: String
+    var rowID: String? = nil
+    var alternateTitles: [String]? = nil
+}
+
+struct DecoderChannelSpec: Codable {
+    let id: String
+    let name: String
+    let summary: String
+    let isRequired: Bool
+}
+
+struct DecoderOptionSpec: Codable {
+    let id: String
+    let summary: String
+    let defaultValue: DecoderOptionValue
+    let allowedValues: [DecoderOptionValue]
+}
+
+enum DecoderOptionValue: Codable, Hashable {
+    case string(String)
+    case integer(Int)
+    case number(Double)
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let value = try? container.decode(Int.self) {
+            self = .integer(value)
+        } else if let value = try? container.decode(Double.self) {
+            self = .number(value)
+        } else {
+            self = .string(try container.decode(String.self))
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .string(let value): try container.encode(value)
+        case .integer(let value): try container.encode(value)
+        case .number(let value): try container.encode(value)
+        }
+    }
+}
+
+struct DecoderAnnotationRow: Codable {
+    let id: String
+    let summary: String
+}
+
+struct DecodeResult: Codable {
+    let annotations: [DecoderAnnotation]
+    let truncated: Bool
+}
+
+struct DecodeRequest: Codable {
+    let decoderID: String
+    let displayName: String
+    let channels: [String: Int]
+    let options: [String: DecoderOptionValue]
+    let visibleRows: [String]?
+    let sampleRateHz: Int
+    let unitSize: Int
+    let annotationLimit: Int
 }
 
 struct UserPresentableError: Error, Codable, Equatable {
@@ -147,6 +214,11 @@ struct DecoderDescriptor: Codable {
     let displayName: String
     let requiredChannels: [DecoderChannelRole]
     let optionalChannels: [DecoderChannelRole]
+    var longName: String? = nil
+    var summary: String? = nil
+    var channels: [DecoderChannelSpec]? = nil
+    var options: [DecoderOptionSpec]? = nil
+    var annotationRows: [DecoderAnnotationRow]? = nil
 }
 
 struct CaptureSession: Codable {

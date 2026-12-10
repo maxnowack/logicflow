@@ -37,7 +37,13 @@ the protocol and models kept as identical copies on both sides.
 - The protocol and models exist twice and must change together
   (`AGENTS.md` §"The app–helper contract"); JSON drops unknown fields
   silently, so changes are additive.
-- The build bundles the Homebrew libsigrok dylibs and rewrites their
-  install names; a release must sign them (`docs/RELEASE.md`).
+- The build bundles the Homebrew libsigrok and libsigrokdecode dylibs
+  with their whole closure, a stripped Python framework (libsigrokdecode
+  runs its decoders in embedded Python) and the decoders, and rewrites
+  every install name (`scripts/bundle-helper-runtime.sh`); a release must
+  sign all of them with the hardened runtime (`docs/RELEASE.md`). The
+  helper grows by about 40 MB, most of it Python.
+- Decoding runs in the helper, so the app sends the samples with each
+  decode request; a decoder crash in Python cannot take the UI down.
 - The bridge declares libsigrok's C types and constants itself and must
   match the bundled version (`AGENTS.md` §"The libsigrok bridge").

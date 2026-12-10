@@ -47,9 +47,19 @@ An XPC service embedded in the app bundle under `Contents/XPCServices`.
   Objective-C API to `HelperService`.
 - **Mock engine:** `HelperMockEngine` produces the same events without a
   device; the demo build and a missing libsigrok fall back to it.
-- **Decoding:** currently answered by `HelperMockEngine`; the
-  `libsigrokdecode` path is loaded but not wired to `runDecoder` yet
-  (`docs/SPEC.md` §"Known limitations").
+- **Decoding:** `Bridge/SigrokDecodeBridge.mm` loads `libsigrokdecode`
+  with `dlopen`, starts its embedded Python with `PYTHONHOME` set to the
+  bundled `Python.framework` and loads the decoders from
+  `Resources/sigrokdecode/decoders`. It lists every decoder whose input is
+  `logic` and runs one decoder per request on the samples the app sends;
+  annotations are collected through the output callback and capped by the
+  request's limit. Decodes run one at a time on a serial queue.
+- **Bundled runtime:** `scripts/bundle-helper-runtime.sh`, run by the
+  app target's "Embed Acquisition Helper" phase, copies libsigrok,
+  libsigrokdecode and their whole dylib closure, a stripped Python
+  framework and the decoders into the helper, rewrites every install name
+  to `@rpath`, fails on any leftover `/opt/homebrew` or `/usr/local`
+  reference and signs what it copied. The built app needs no Homebrew.
 
 ### Core package (`Package.swift`)
 
@@ -83,11 +93,21 @@ afterwards.
 `AcquisitionXPCProtocol` (identical copies in app and helper): diagnostics,
 `scanDevices`, `connect`, `prepareDevice`, `disconnect`, `startCapture`,
 `pollCaptureEvents`, `stopCapture`, `cancelCapture`,
-`listAvailableDecoders`, `runDecoder`, `exportCapture`, `loadDemoCapture`,
+`listAvailableDecoders`, `decode`, `exportCapture`, `loadDemoCapture`,
 `getBridgeStatus`. Every payload is a `Codable` model encoded as JSON by
 `XPCPayloadCodec`. Fields are added, never renamed or removed; a new field
 is optional or has a decoding default (`AGENTS.md` §"The app–helper
 contract").
+
+`decode(requestData:samples:)` carries a `DecodeRequest` (decoder ID, the
+signal-to-channel map, options, visible rows, sample rate, unit size,
+annotation limit) and the samples packed little-endian, `unitSize` bytes
+per sample. The app sends the samples because a session opened from a
+file never existed in the helper. It answers with a `DecodeResult`
+(annotations, `truncated`) or an error in the domain
+`LogicFlowAcquisitionHelper.Decode` whose message is shown to the user.
+The legacy `runDecoder` stays in the protocol for a stale helper and
+answers with an error.
 
 ### Capture configuration
 

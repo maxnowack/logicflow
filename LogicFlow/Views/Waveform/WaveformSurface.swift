@@ -131,6 +131,8 @@ final class WaveformNSView: NSView {
     private var hoveredSample: Int?
     private var sessionRenderToken: SessionRenderToken?
     private let activityIndex = SampleActivityIndex()
+    private var annotationIndex = AnnotationIndex(annotations: [])
+    private var annotationIndexSignature: Int?
     private var activityIndexSessionID: UUID?
     private var measurementCache: (key: MeasurementKey, statistics: ChannelEdgeStatistics)?
     private var contextMenuPoint: NSPoint?
@@ -162,6 +164,10 @@ final class WaveformNSView: NSView {
             measurementCache = nil
         }
         activityIndex.update(samples: session.samples)
+        if annotationIndexSignature != token.annotationSignature {
+            annotationIndexSignature = token.annotationSignature
+            annotationIndex = AnnotationIndex(annotations: session.annotations)
+        }
         needsDisplay = true
     }
 
@@ -198,7 +204,7 @@ final class WaveformNSView: NSView {
 
     private var laneCount: Int {
         guard let session else { return 0 }
-        return session.channelCount + session.decoderLaneTitles.count
+        return session.channelCount + annotationIndex.laneTitles.count
     }
 
     /// Lane rectangle in view coordinates, after vertical scrolling.
@@ -248,8 +254,8 @@ final class WaveformNSView: NSView {
             drawLane(channel: channel, rect: laneRect(channel), palette: palette, session: session, visibleRange: visibleRange, buckets: buckets)
         }
 
-        for (offset, title) in session.decoderLaneTitles.enumerated() {
-            drawDecoderLane(title: title, rect: laneRect(session.channelCount + offset), palette: palette, session: session)
+        for offset in annotationIndex.laneTitles.indices {
+            drawDecoderLane(lane: offset, rect: laneRect(session.channelCount + offset), palette: palette, session: session)
         }
 
         if let selection = session.selectedRange {
@@ -415,7 +421,7 @@ final class WaveformNSView: NSView {
         path.stroke()
     }
 
-    private func drawDecoderLane(title: String, rect: NSRect, palette: WaveformPalette, session: CaptureSession) {
+    private func drawDecoderLane(lane: Int, rect: NSRect, palette: WaveformPalette, session: CaptureSession) {
         guard rect.maxY >= WaveformSurface.rulerHeight, rect.minY <= bounds.height else { return }
 
         palette.decoderLaneBackground.setFill()
@@ -424,30 +430,51 @@ final class WaveformNSView: NSView {
         NSBezierPath.strokeLine(from: NSPoint(x: rect.minX, y: rect.maxY - 0.5), to: NSPoint(x: rect.maxX, y: rect.maxY - 0.5))
 
         let visibleRange = viewportRange(totalSamples: session.totalSamples)
-        let annotations = session.annotations.filter {
-            $0.laneTitle == title && $0.endSample >= visibleRange.lowerBound && $0.startSample < visibleRange.upperBound
-        }
+        let annotations = annotationIndex.annotations(inLane: lane, overlapping: visibleRange)
 
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedSystemFont(ofSize: 11, weight: .semibold),
             .foregroundColor: palette.annotationText
         ]
 
+        // Events closer than a few points merge into one bar: zoomed out, a decode can put
+        // thousands of events on one pixel column, and drawing each would only cost time.
+        var run: (box: NSRect, count: Int, annotation: DecoderAnnotation)?
+        func flush() {
+            guard let current = run else { return }
+            palette.annotationFill.setFill()
+            NSBezierPath(roundedRect: current.box, xRadius: 4, yRadius: 4).fill()
+            palette.annotationStroke.setStroke()
+            let outline = NSBezierPath(roundedRect: current.box.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4)
+            outline.lineWidth = 1
+            outline.stroke()
+            if current.count == 1 {
+                drawAnnotationText(current.annotation, in: current.box, attributes: attributes)
+            }
+            run = nil
+        }
+
         for annotation in annotations {
             let startX = xPosition(for: annotation.startSample, totalWidth: bounds.width)
             let endX = xPosition(for: max(annotation.endSample, annotation.startSample + 1), totalWidth: bounds.width)
             let box = NSRect(x: startX, y: rect.minY + 8, width: max(endX - startX, 3), height: rect.height - 16)
+            if let current = run, box.minX <= current.box.maxX + 2, box.width < 6 || current.box.width < 6 {
+                run = (current.box.union(box), current.count + 1, current.annotation)
+            } else {
+                flush()
+                run = (box, 1, annotation)
+            }
+        }
+        flush()
+    }
 
-            palette.annotationFill.setFill()
-            NSBezierPath(roundedRect: box, xRadius: 4, yRadius: 4).fill()
-            palette.annotationStroke.setStroke()
-            let outline = NSBezierPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4)
-            outline.lineWidth = 1
-            outline.stroke()
-
-            let textSize = annotation.title.size(withAttributes: attributes)
-            if box.width >= textSize.width + 8 {
-                annotation.title.draw(at: NSPoint(x: box.midX - textSize.width / 2, y: box.midY - textSize.height / 2), withAttributes: attributes)
+    /// Draws the longest of the decoder's texts that fits the box.
+    private func drawAnnotationText(_ annotation: DecoderAnnotation, in box: NSRect, attributes: [NSAttributedString.Key: Any]) {
+        for text in [annotation.title] + (annotation.alternateTitles ?? []) {
+            let size = text.size(withAttributes: attributes)
+            if box.width >= size.width + 8 {
+                text.draw(at: NSPoint(x: box.midX - size.width / 2, y: box.midY - size.height / 2), withAttributes: attributes)
+                return
             }
         }
     }
@@ -794,11 +821,16 @@ final class WaveformNSView: NSView {
             elements.append(accessibilityElement(label: "Cursor C\(index + 1) at \(time)", rect: NSRect(x: x - 4, y: 0, width: 8, height: bounds.height)))
         }
 
-        for annotation in session.annotations where annotation.endSample >= visibleRange.lowerBound && annotation.startSample < visibleRange.upperBound {
-            let x = xPosition(for: annotation.startSample, totalWidth: bounds.width)
-            let lane = session.channelCount + (session.decoderLaneTitles.firstIndex(of: annotation.laneTitle) ?? 0)
-            let rect = laneRect(lane)
-            elements.append(accessibilityElement(label: "\(annotation.laneTitle) \(annotation.title), \(annotation.detail)", rect: NSRect(x: x, y: rect.minY, width: 8, height: rect.height)))
+        // VoiceOver gets the decoded events of the visible range, capped like the sidebar list.
+        var announced = 0
+        for lane in annotationIndex.laneTitles.indices where announced < 500 {
+            let rect = laneRect(session.channelCount + lane)
+            for annotation in annotationIndex.annotations(inLane: lane, overlapping: visibleRange).prefix(500 - announced) {
+                let x = xPosition(for: annotation.startSample, totalWidth: bounds.width)
+                let detail = annotation.detail == annotation.title ? "" : ", \(annotation.detail)"
+                elements.append(accessibilityElement(label: "\(annotation.laneTitle) \(annotation.title)\(detail)", rect: NSRect(x: x, y: rect.minY, width: 8, height: rect.height)))
+                announced += 1
+            }
         }
 
         return elements
@@ -1106,13 +1138,18 @@ private struct SessionRenderToken: Equatable {
         cursorSamples = session.cursorSamples
         channelLabels = session.channelLabels
 
+        // Annotations are only ever replaced wholesale, by a decode or an undo, and every
+        // decode creates new IDs; count plus sampled IDs tells the versions apart without
+        // hashing hundreds of thousands of annotations on every update.
         var hasher = Hasher()
-        for annotation in session.annotations {
-            hasher.combine(annotation.id)
-            hasher.combine(annotation.startSample)
-            hasher.combine(annotation.endSample)
-            hasher.combine(annotation.title)
-            hasher.combine(annotation.laneTitle)
+        let annotations = session.annotations
+        hasher.combine(annotations.count)
+        if !annotations.isEmpty {
+            let step = max(annotations.count / 16, 1)
+            for index in stride(from: 0, to: annotations.count, by: step) {
+                hasher.combine(annotations[index].id)
+            }
+            hasher.combine(annotations[annotations.count - 1].id)
         }
         annotationSignature = hasher.finalize()
     }
