@@ -1,4 +1,10 @@
 import Foundation
+import UniformTypeIdentifiers
+
+extension UTType {
+    /// LogicFlow session files. They are JSON, so plain `.json` files open too.
+    static let logicFlowSession = UTType(filenameExtension: "logicflowsession", conformingTo: .json) ?? .json
+}
 
 struct SessionDocumentStore {
     private let encoder: JSONEncoder

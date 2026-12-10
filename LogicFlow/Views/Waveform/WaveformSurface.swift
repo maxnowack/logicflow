@@ -7,6 +7,7 @@ struct WaveformSurface: NSViewRepresentable {
 
     @ObservedObject var model: AppModel
     let session: CaptureSession
+    @Environment(\.undoManager) private var undoManager
 
     func makeNSView(context: Context) -> WaveformNSView {
         let view = WaveformNSView()
@@ -15,9 +16,19 @@ struct WaveformSurface: NSViewRepresentable {
                 model.updateViewport(startSample: start, visibleSampleCount: visible)
             }
         }
+        view.cursorDragBegan = {
+            Task { @MainActor in
+                model.beginCursorDrag()
+            }
+        }
         view.cursorMoved = { index, sample in
             Task { @MainActor in
                 model.updateCursor(at: index, sample: sample)
+            }
+        }
+        view.cursorAddRequested = { sample in
+            Task { @MainActor in
+                model.addCursor(at: sample)
             }
         }
         view.cursorRemoveRequested = { index in
@@ -30,9 +41,19 @@ struct WaveformSurface: NSViewRepresentable {
                 model.updateSelection(range: range)
             }
         }
+        view.zoomToSelectionRequested = {
+            Task { @MainActor in
+                model.zoomToSelection()
+            }
+        }
         view.channelSelected = { index in
             Task { @MainActor in
                 model.setSelectedChannel(index)
+            }
+        }
+        view.renameChannelRequested = { index in
+            Task { @MainActor in
+                model.beginRenamingChannel(index)
             }
         }
         view.zoomToFitRequested = {
@@ -49,12 +70,13 @@ struct WaveformSurface: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: WaveformNSView, context: Context) {
-        nsView.session = session
+        model.undoManager = undoManager
+        nsView.updateSessionIfNeeded(session)
         nsView.setViewport(startSample: model.viewportStartSample, visibleSampleCount: model.visibleSampleCount, fromModel: true)
         nsView.setVerticalScrollOffset(model.verticalScrollOffset, fromModel: true)
-        nsView.selectedChannelIndex = model.selectedChannelIndex
-        nsView.theme = model.waveformTheme
-        nsView.needsDisplay = true
+        nsView.setSelectedChannelIndex(model.selectedChannelIndex)
+        let increaseContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        nsView.setTheme(increaseContrast ? .highContrast : model.waveformTheme)
     }
 }
 
@@ -65,19 +87,35 @@ final class WaveformNSView: NSView {
         case verticalScroll
     }
 
-    var session: CaptureSession? {
-        didSet { needsDisplay = true }
+    /// Per-pixel-column summary shared by all lanes during one draw.
+    private struct Bucket {
+        let x0: CGFloat
+        let x1: CGFloat
+        let first: UInt16
+        let last: UInt16
+        let changes: UInt16
     }
+
+    /// Frequency and duty cycle are only computed exactly; above this many visible samples
+    /// the view asks the user to zoom in instead of guessing.
+    private static let maximumMeasuredSamples = 8_000_000
+    private static let snapDistance: CGFloat = 6
+
+    var session: CaptureSession?
     private(set) var viewportStartSample = 0
     private(set) var visibleSampleCount = 1_024
     var selectedChannelIndex = 0
     var theme: WaveformTheme = .standard
 
     var viewportChanged: ((Int, Int) -> Void)?
+    var cursorDragBegan: (() -> Void)?
     var cursorMoved: ((Int, Int) -> Void)?
+    var cursorAddRequested: ((Int) -> Void)?
     var cursorRemoveRequested: ((Int) -> Void)?
     var selectionChanged: ((ClosedRange<Int>?) -> Void)?
+    var zoomToSelectionRequested: (() -> Void)?
     var channelSelected: ((Int) -> Void)?
+    var renameChannelRequested: ((Int) -> Void)?
     var hoverChanged: ((Int?) -> Void)?
     var zoomToFitRequested: (() -> Void)?
     var verticalScrollChanged: ((CGFloat) -> Void)?
@@ -91,6 +129,11 @@ final class WaveformNSView: NSView {
     private var verticalScrollOffset: CGFloat = 0
     private var viewportStartSampleFloat: CGFloat = 0
     private var hoveredSample: Int?
+    private var sessionRenderToken: SessionRenderToken?
+    private let activityIndex = SampleActivityIndex()
+    private var activityIndexSessionID: UUID?
+    private var measurementCache: (key: MeasurementKey, statistics: ChannelEdgeStatistics)?
+    private var contextMenuPoint: NSPoint?
 
     override var acceptsFirstResponder: Bool { true }
     override var isFlipped: Bool { true }
@@ -99,10 +142,39 @@ final class WaveformNSView: NSView {
         super.init(frame: frameRect)
         wantsLayer = true
         postsFrameChangedNotifications = true
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        setAccessibilityLabel("Waveform")
     }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    func updateSessionIfNeeded(_ session: CaptureSession) {
+        let token = SessionRenderToken(session: session)
+        guard token != sessionRenderToken else { return }
+        self.session = session
+        sessionRenderToken = token
+        if activityIndexSessionID != session.id {
+            activityIndexSessionID = session.id
+            activityIndex.update(samples: [])
+            measurementCache = nil
+        }
+        activityIndex.update(samples: session.samples)
+        needsDisplay = true
+    }
+
+    func setSelectedChannelIndex(_ index: Int) {
+        guard selectedChannelIndex != index else { return }
+        selectedChannelIndex = index
+        needsDisplay = true
+    }
+
+    func setTheme(_ theme: WaveformTheme) {
+        guard self.theme != theme else { return }
+        self.theme = theme
+        needsDisplay = true
     }
 
     override func updateTrackingAreas() {
@@ -110,7 +182,7 @@ final class WaveformNSView: NSView {
         trackingAreas.forEach(removeTrackingArea)
         let area = NSTrackingArea(
             rect: bounds,
-            options: [.activeAlways, .mouseMoved, .inVisibleRect],
+            options: [.activeAlways, .mouseMoved, .inVisibleRect, .mouseEnteredAndExited],
             owner: self,
             userInfo: nil
         )
@@ -121,6 +193,36 @@ final class WaveformNSView: NSView {
         super.viewDidMoveToWindow()
         window?.acceptsMouseMovedEvents = true
     }
+
+    // MARK: Layout
+
+    private var laneCount: Int {
+        guard let session else { return 0 }
+        return session.channelCount + session.decoderLaneTitles.count
+    }
+
+    /// Lane rectangle in view coordinates, after vertical scrolling.
+    private func laneRect(_ lane: Int) -> NSRect {
+        NSRect(
+            x: 0,
+            y: WaveformSurface.rulerHeight + CGFloat(lane) * WaveformSurface.laneHeight - verticalScrollOffset,
+            width: bounds.width,
+            height: WaveformSurface.laneHeight
+        )
+    }
+
+    private func lane(at y: CGFloat) -> Int? {
+        guard y > WaveformSurface.rulerHeight else { return nil }
+        let lane = Int((y - WaveformSurface.rulerHeight + verticalScrollOffset) / WaveformSurface.laneHeight)
+        return (0..<laneCount).contains(lane) ? lane : nil
+    }
+
+    private func channel(at y: CGFloat) -> Int? {
+        guard let session, let lane = lane(at: y), lane < session.channelCount else { return nil }
+        return lane
+    }
+
+    // MARK: Drawing
 
     override func draw(_ dirtyRect: NSRect) {
         guard let session else {
@@ -133,17 +235,42 @@ final class WaveformNSView: NSView {
         palette.background.setFill()
         bounds.fill()
 
+        let visibleRange = viewportRange(totalSamples: session.totalSamples)
+        let detailThreshold = max(Int(bounds.width.rounded(.up)) * 4, 256)
+        let buckets = visibleRange.count > detailThreshold && !session.samples.isEmpty
+            ? makeBuckets(visibleRange: visibleRange, session: session)
+            : nil
+
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(rect: NSRect(x: 0, y: WaveformSurface.rulerHeight, width: bounds.width, height: max(bounds.height - WaveformSurface.rulerHeight, 0))).addClip()
+
+        for channel in 0..<session.channelCount where !session.samples.isEmpty {
+            drawLane(channel: channel, rect: laneRect(channel), palette: palette, session: session, visibleRange: visibleRange, buckets: buckets)
+        }
+
+        for (offset, title) in session.decoderLaneTitles.enumerated() {
+            drawDecoderLane(title: title, rect: laneRect(session.channelCount + offset), palette: palette, session: session)
+        }
+
+        if let selection = session.selectedRange {
+            let startX = xPosition(for: selection.lowerBound, totalWidth: bounds.width)
+            let endX = xPosition(for: selection.upperBound, totalWidth: bounds.width)
+            palette.selection.setFill()
+            NSBezierPath(rect: NSRect(x: min(startX, endX), y: WaveformSurface.rulerHeight, width: max(abs(endX - startX), 1), height: bounds.height - WaveformSurface.rulerHeight)).fill()
+        }
+
+        NSGraphicsContext.restoreGraphicsState()
+
         palette.frameStroke.setStroke()
         NSBezierPath(rect: bounds.insetBy(dx: 0.5, dy: 0.5)).stroke()
 
         drawRuler(in: bounds, palette: palette, session: session)
 
-        for channel in 0..<session.channelCount {
-            let top = WaveformSurface.rulerHeight + CGFloat(channel) * WaveformSurface.laneHeight
-            drawLane(channel: channel, rect: NSRect(x: 0, y: top, width: bounds.width, height: WaveformSurface.laneHeight), palette: palette, session: session)
+        if let selection = session.selectedRange, selection.count > 1 {
+            drawSelectionBadge(selection, palette: palette, session: session)
         }
 
-        if let trigger = session.triggerSampleIndex {
+        if let trigger = session.displayedTriggerSampleIndex {
             drawMarker(sample: trigger, color: palette.trigger, label: "TRG", detail: nil)
         }
 
@@ -160,143 +287,168 @@ final class WaveformNSView: NSView {
 
         for (index, cursor) in session.cursorSamples.enumerated() {
             let detail = cursorMeasurementDetails[index]
-            drawMarker(sample: cursor, color: index == 0 ? palette.cursorA : palette.cursorB, label: "C\(index + 1)", detail: detail)
+            drawMarker(sample: cursor, color: index.isMultiple(of: 2) ? palette.cursorA : palette.cursorB, label: "C\(index + 1)", detail: detail)
         }
 
-        if let selection = session.selectedRange {
-            let startX = xPosition(for: selection.lowerBound, totalWidth: bounds.width)
-            let endX = xPosition(for: selection.upperBound, totalWidth: bounds.width)
-            palette.selection.setFill()
-            NSBezierPath(rect: NSRect(x: min(startX, endX), y: WaveformSurface.rulerHeight, width: abs(endX - startX), height: bounds.height - WaveformSurface.rulerHeight)).fill()
+        if session.channelCount > 0, selectedChannelIndex < session.channelCount, !session.samples.isEmpty {
+            drawChannelMeasurement(channel: selectedChannelIndex, rect: laneRect(selectedChannelIndex), visibleRange: visibleRange, palette: palette, session: session)
+        }
+    }
+
+    private func makeBuckets(visibleRange: Range<Int>, session: CaptureSession) -> [Bucket] {
+        let bucketCount = max(Int(bounds.width.rounded(.up)), 1)
+        var buckets: [Bucket] = []
+        buckets.reserveCapacity(bucketCount)
+        let samples = session.samples
+
+        for bucket in 0..<bucketCount {
+            let start = visibleRange.lowerBound + (bucket * visibleRange.count) / bucketCount
+            let end = min(max(visibleRange.lowerBound + ((bucket + 1) * visibleRange.count) / bucketCount, start + 1), visibleRange.upperBound)
+            guard start < visibleRange.upperBound else { break }
+            buckets.append(Bucket(
+                x0: CGFloat(bucket),
+                x1: min(CGFloat(bucket + 1), bounds.width),
+                first: samples[start],
+                last: samples[end - 1],
+                changes: activityIndex.changes(in: start..<end, samples: samples)
+            ))
+        }
+        return buckets
+    }
+
+    private func drawLane(channel: Int, rect: NSRect, palette: WaveformPalette, session: CaptureSession, visibleRange: Range<Int>, buckets: [Bucket]?) {
+        guard rect.maxY >= WaveformSurface.rulerHeight, rect.minY <= bounds.height else { return }
+
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(rect: rect).addClip()
+
+        defer {
+            NSGraphicsContext.restoreGraphicsState()
         }
 
-        drawDecoderAnnotations(session.annotations, palette: palette)
-    }
-
-    override func scrollWheel(with event: NSEvent) {
-        guard let session else { return }
-        let point = convert(event.locationInWindow, from: nil)
-        updateScrollGestureMode(for: event)
-
-        switch currentScrollGestureMode ?? scrollGestureMode(for: event) {
-        case .zoom:
-            let delta = event.scrollingDeltaY
-            let factor: CGFloat = delta > 0 ? 0.92 : 1.087
-            zoom(by: factor, anchoredAtX: point.x, session: session)
-        case .horizontalPan:
-            let panDelta = adjustedPanDelta(from: event.scrollingDeltaX, event: event)
-            let samplesPerPoint = CGFloat(max(visibleSampleCount, 1)) / max(bounds.width, 1)
-            let delta = panDelta * samplesPerPoint
-            applyViewport(startSampleFloat: viewportStartSampleFloat + delta, visibleSampleCount: visibleSampleCount, pushToModel: true)
-        case .verticalScroll:
-            let dominantDelta = abs(event.scrollingDeltaY) >= abs(event.scrollingDeltaX) ? event.scrollingDeltaY : event.scrollingDeltaX
-            let adjustedDelta = adjustedPanDelta(from: dominantDelta, event: event)
-            applyVerticalScrollOffset(verticalScrollOffset + adjustedDelta)
+        if channel == selectedChannelIndex {
+            palette.selectedLane.setFill()
+            NSBezierPath(rect: rect).fill()
         }
 
-        resetScrollGestureModeIfNeeded(for: event)
+        palette.laneSeparator.setStroke()
+        NSBezierPath.strokeLine(
+            from: NSPoint(x: rect.minX, y: rect.maxY - 0.5),
+            to: NSPoint(x: rect.maxX, y: rect.maxY - 0.5)
+        )
+
+        let highY = rect.minY + 10
+        let lowY = rect.maxY - 10
+
+        if let buckets {
+            drawCompressedLane(channel: channel, highY: highY, lowY: lowY, buckets: buckets, palette: palette)
+        } else {
+            drawDetailedLane(channel: channel, highY: highY, lowY: lowY, visibleRange: visibleRange, palette: palette, session: session)
+        }
     }
 
-    override func magnify(with event: NSEvent) {
-        guard let session else { return }
-        let point = convert(event.locationInWindow, from: nil)
-        let factor = max(0.5, min(1.5, 1 - event.magnification))
-        zoom(by: factor, anchoredAtX: point.x, session: session)
-    }
+    private func drawDetailedLane(channel: Int, highY: CGFloat, lowY: CGFloat, visibleRange: Range<Int>, palette: WaveformPalette, session: CaptureSession) {
+        let path = NSBezierPath()
+        var iterator = visibleRange.lowerBound
+        let initialValue = ((session.samples[iterator] >> channel) & 1) == 1
+        path.move(to: NSPoint(x: xPosition(for: iterator, totalWidth: bounds.width), y: initialValue ? highY : lowY))
 
-    override func mouseMoved(with event: NSEvent) {
-        guard let session else { return }
-        let point = convert(event.locationInWindow, from: nil)
-        hoveredSample = sampleIndex(for: point.x, session: session)
-        hoverChanged?(hoveredSample)
-        needsDisplay = true
-    }
+        var currentValue = initialValue
+        while iterator < visibleRange.upperBound - 1 {
+            let nextIndex = iterator + 1
+            let nextValue = ((session.samples[nextIndex] >> channel) & 1) == 1
 
-    override func mouseDown(with event: NSEvent) {
-        guard let session else { return }
-        window?.makeFirstResponder(self)
-        let point = convert(event.locationInWindow, from: nil)
-
-        if event.clickCount == 2 {
-            if let cursorIndex = nearestCursorIndex(to: point.x, session: session) {
-                cursorRemoveRequested?(cursorIndex)
-                return
+            if nextValue != currentValue {
+                let transitionX = xPosition(for: nextIndex, totalWidth: bounds.width)
+                path.line(to: NSPoint(x: transitionX, y: currentValue ? highY : lowY))
+                path.line(to: NSPoint(x: transitionX, y: nextValue ? highY : lowY))
+                currentValue = nextValue
             }
-            zoomToFitRequested?()
-            return
+
+            iterator = nextIndex
         }
 
-        if let cursorIndex = nearestCursorIndex(to: point.x, session: session) {
-            draggingCursorIndex = cursorIndex
-            return
-        }
+        let endX = xPosition(for: visibleRange.upperBound, totalWidth: bounds.width)
+        path.line(to: NSPoint(x: endX, y: currentValue ? highY : lowY))
 
-        if event.modifierFlags.contains(.shift) {
-            rangeSelectionAnchor = sampleIndex(for: point.x, session: session)
-            selectionChanged?(nil)
-            return
-        }
+        palette.waveform.setStroke()
+        path.lineWidth = 2
+        path.stroke()
+    }
 
-        if point.y > WaveformSurface.rulerHeight {
-            let channel = Int((point.y - WaveformSurface.rulerHeight) / WaveformSurface.laneHeight)
-            if (0..<session.channelCount).contains(channel) {
-                channelSelected?(channel)
+    /// Zoomed-out drawing. A column whose bucket contains any transition on this channel
+    /// gets a full-height stroke, so fast signals show as a solid band rather than as a
+    /// slower signal that is not there.
+    private func drawCompressedLane(channel: Int, highY: CGFloat, lowY: CGFloat, buckets: [Bucket], palette: WaveformPalette) {
+        let bit = UInt16(1) << UInt16(channel)
+        let path = NSBezierPath()
+        var previousLast: Bool?
+
+        func y(_ value: Bool) -> CGFloat { value ? highY : lowY }
+
+        for bucket in buckets {
+            let first = bucket.first & bit != 0
+            let last = bucket.last & bit != 0
+
+            if let previousLast {
+                if previousLast != first {
+                    path.line(to: NSPoint(x: bucket.x0, y: y(previousLast)))
+                    path.line(to: NSPoint(x: bucket.x0, y: y(first)))
+                }
+            } else {
+                path.move(to: NSPoint(x: bucket.x0, y: y(first)))
             }
-        }
-    }
 
-    override func rightMouseDown(with event: NSEvent) {
-        guard let session else { return }
-        let point = convert(event.locationInWindow, from: nil)
-        if let cursorIndex = nearestCursorIndex(to: point.x, session: session) {
-            cursorRemoveRequested?(cursorIndex)
-            return
-        }
-        super.rightMouseDown(with: event)
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        guard let session else { return }
-        let point = convert(event.locationInWindow, from: nil)
-        let sample = sampleIndex(for: point.x, session: session)
-
-        if let cursorIndex = draggingCursorIndex {
-            cursorMoved?(cursorIndex, sample)
-            return
-        }
-
-        if let anchor = rangeSelectionAnchor {
-            selectionChanged?(min(anchor, sample)...max(anchor, sample))
-        }
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        _ = event
-        draggingCursorIndex = nil
-        rangeSelectionAnchor = nil
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        _ = event
-        hoveredSample = nil
-        hoverChanged?(nil)
-        needsDisplay = true
-    }
-
-    override func keyDown(with event: NSEvent) {
-        switch event.charactersIgnoringModifiers {
-        case "+":
-            if let session {
-                zoom(by: 0.5, anchoredAtX: bounds.midX, session: session)
+            if bucket.changes & bit != 0 {
+                let transitionX = (bucket.x0 + bucket.x1) * 0.5
+                path.line(to: NSPoint(x: transitionX, y: y(first)))
+                path.line(to: NSPoint(x: transitionX, y: y(!first)))
+                path.line(to: NSPoint(x: transitionX, y: y(last)))
             }
-        case "-":
-            if let session {
-                zoom(by: 2.0, anchoredAtX: bounds.midX, session: session)
+
+            path.line(to: NSPoint(x: bucket.x1, y: y(last)))
+            previousLast = last
+        }
+
+        palette.waveform.setStroke()
+        path.lineWidth = 2
+        path.stroke()
+    }
+
+    private func drawDecoderLane(title: String, rect: NSRect, palette: WaveformPalette, session: CaptureSession) {
+        guard rect.maxY >= WaveformSurface.rulerHeight, rect.minY <= bounds.height else { return }
+
+        palette.decoderLaneBackground.setFill()
+        NSBezierPath(rect: rect).fill()
+        palette.laneSeparator.setStroke()
+        NSBezierPath.strokeLine(from: NSPoint(x: rect.minX, y: rect.maxY - 0.5), to: NSPoint(x: rect.maxX, y: rect.maxY - 0.5))
+
+        let visibleRange = viewportRange(totalSamples: session.totalSamples)
+        let annotations = session.annotations.filter {
+            $0.laneTitle == title && $0.endSample >= visibleRange.lowerBound && $0.startSample < visibleRange.upperBound
+        }
+
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedSystemFont(ofSize: 11, weight: .semibold),
+            .foregroundColor: palette.annotationText
+        ]
+
+        for annotation in annotations {
+            let startX = xPosition(for: annotation.startSample, totalWidth: bounds.width)
+            let endX = xPosition(for: max(annotation.endSample, annotation.startSample + 1), totalWidth: bounds.width)
+            let box = NSRect(x: startX, y: rect.minY + 8, width: max(endX - startX, 3), height: rect.height - 16)
+
+            palette.annotationFill.setFill()
+            NSBezierPath(roundedRect: box, xRadius: 4, yRadius: 4).fill()
+            palette.annotationStroke.setStroke()
+            let outline = NSBezierPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4)
+            outline.lineWidth = 1
+            outline.stroke()
+
+            let textSize = annotation.title.size(withAttributes: attributes)
+            if box.width >= textSize.width + 8 {
+                annotation.title.draw(at: NSPoint(x: box.midX - textSize.width / 2, y: box.midY - textSize.height / 2), withAttributes: attributes)
             }
-        case "f", "0":
-            zoomToFitRequested?()
-        default:
-            super.keyDown(with: event)
         }
     }
 
@@ -334,60 +486,52 @@ final class WaveformNSView: NSView {
         }
     }
 
-    private func drawLane(channel: Int, rect: NSRect, palette: WaveformPalette, session: CaptureSession) {
-        let visibleTop = WaveformSurface.rulerHeight + verticalScrollOffset
-        let visibleBottom = visibleTop + bounds.height - WaveformSurface.rulerHeight
-        guard rect.maxY >= visibleTop, rect.minY <= visibleBottom else { return }
+    /// Frequency and duty cycle of the selected channel over the visible range,
+    /// shown at the right end of its lane.
+    private func drawChannelMeasurement(channel: Int, rect: NSRect, visibleRange: Range<Int>, palette: WaveformPalette, session: CaptureSession) {
+        guard rect.minY >= WaveformSurface.rulerHeight - 1, rect.maxY <= bounds.height + 1 else { return }
 
-        NSGraphicsContext.saveGraphicsState()
-        NSBezierPath(rect: rect).addClip()
-
-        defer {
-            NSGraphicsContext.restoreGraphicsState()
-        }
-
-        if channel == selectedChannelIndex {
-            palette.selectedLane.setFill()
-            NSBezierPath(rect: rect).fill()
-        }
-
-        palette.laneSeparator.setStroke()
-        NSBezierPath.strokeLine(
-            from: NSPoint(x: rect.minX, y: rect.maxY - 0.5),
-            to: NSPoint(x: rect.maxX, y: rect.maxY - 0.5)
-        )
-
-        palette.grid.setStroke()
-        NSBezierPath.strokeLine(from: NSPoint(x: rect.minX, y: rect.minY), to: NSPoint(x: rect.maxX, y: rect.minY))
-        let highY = rect.minY + 10
-        let lowY = rect.maxY - 10
-        let visibleRange = viewportRange(totalSamples: session.totalSamples)
-        let path = NSBezierPath()
-        var iterator = visibleRange.lowerBound
-        let initialValue = ((session.samples[iterator] >> channel) & 1) == 1
-        path.move(to: NSPoint(x: xPosition(for: iterator, totalWidth: bounds.width), y: initialValue ? highY : lowY))
-
-        var currentValue = initialValue
-        while iterator < visibleRange.upperBound - 1 {
-            let nextIndex = iterator + 1
-            let nextValue = ((session.samples[nextIndex] >> channel) & 1) == 1
-
-            if nextValue != currentValue {
-                let transitionX = xPosition(for: nextIndex, totalWidth: bounds.width)
-                path.line(to: NSPoint(x: transitionX, y: currentValue ? highY : lowY))
-                path.line(to: NSPoint(x: transitionX, y: nextValue ? highY : lowY))
-                currentValue = nextValue
+        let text: String
+        if visibleRange.count > Self.maximumMeasuredSamples {
+            text = "Zoom in to measure"
+        } else {
+            let statistics = measurement(channel: channel, range: visibleRange, session: session)
+            if let frequency = statistics.frequency(sampleRateHz: session.sampleRateHz) {
+                text = "\(AppModel.frequencyText(hertz: frequency)) · \(Int((statistics.dutyCycle * 100).rounded())) % high"
+            } else if statistics.risingEdges + statistics.fallingEdges == 0 {
+                text = statistics.highSamples > 0 ? "Steady high" : "Steady low"
+            } else {
+                text = "\(statistics.risingEdges + statistics.fallingEdges) edge\(statistics.risingEdges + statistics.fallingEdges == 1 ? "" : "s")"
             }
-
-            iterator = nextIndex
         }
 
-        let endX = xPosition(for: visibleRange.upperBound, totalWidth: bounds.width)
-        path.line(to: NSPoint(x: endX, y: currentValue ? highY : lowY))
+        let attributes = hoverTextAttributes(color: palette.rulerText)
+        let size = text.size(withAttributes: attributes)
+        let origin = NSPoint(x: bounds.width - size.width - 14, y: rect.minY + 3)
+        palette.background.withAlphaComponent(0.85).setFill()
+        NSBezierPath(roundedRect: NSRect(x: origin.x - 4, y: origin.y - 1, width: size.width + 8, height: 15), xRadius: 4, yRadius: 4).fill()
+        text.draw(at: origin, withAttributes: attributes)
+    }
 
-        palette.waveform.setStroke()
-        path.lineWidth = 2
-        path.stroke()
+    private func measurement(channel: Int, range: Range<Int>, session: CaptureSession) -> ChannelEdgeStatistics {
+        let key = MeasurementKey(sessionID: session.id, totalSamples: session.totalSamples, channel: channel, range: range)
+        if let cache = measurementCache, cache.key == key {
+            return cache.statistics
+        }
+        let statistics = ChannelEdgeStatistics.measure(samples: session.samples, channel: channel, range: range)
+        measurementCache = (key, statistics)
+        return statistics
+    }
+
+    private func drawSelectionBadge(_ selection: ClosedRange<Int>, palette: WaveformPalette, session: CaptureSession) {
+        let startX = xPosition(for: selection.lowerBound, totalWidth: bounds.width)
+        let endX = xPosition(for: selection.upperBound, totalWidth: bounds.width)
+        let seconds = Double(selection.upperBound - selection.lowerBound) / Double(max(session.sampleRateHz, 1))
+        let text = "Δ \(humanizedTimeLabel(for: seconds)) · \(AppModel.frequencyText(hertz: 1 / max(seconds, 1e-12)))"
+        let attributes = hoverTextAttributes(color: palette.rulerText)
+        let size = text.size(withAttributes: attributes)
+        let x = min(max((startX + endX) / 2 - size.width / 2, 4), bounds.width - size.width - 8)
+        drawMarkerBadge(text, at: NSPoint(x: x, y: WaveformSurface.rulerHeight + 4), color: palette.rulerText, attributes: attributes)
     }
 
     private func drawMarker(sample: Int, color: NSColor, label: String, detail: (left: String?, right: String?)?) {
@@ -422,27 +566,321 @@ final class WaveformNSView: NSView {
         }
     }
 
-    private func drawDecoderAnnotations(_ annotations: [DecoderAnnotation], palette: WaveformPalette) {
-        let visibleRange = viewportRange(totalSamples: session?.totalSamples ?? 0)
-        let visibleAnnotations = annotations.filter {
-            $0.endSample >= visibleRange.lowerBound && $0.startSample < visibleRange.upperBound
+    // MARK: Mouse and keyboard
+
+    override func scrollWheel(with event: NSEvent) {
+        guard let session else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        updateScrollGestureMode(for: event)
+
+        switch currentScrollGestureMode ?? scrollGestureMode(for: event) {
+        case .zoom:
+            let delta = event.scrollingDeltaY
+            let factor: CGFloat = delta > 0 ? 0.92 : 1.087
+            zoom(by: factor, anchoredAtX: point.x, session: session)
+        case .horizontalPan:
+            let panDelta = adjustedPanDelta(from: event.scrollingDeltaX, event: event)
+            let samplesPerPoint = CGFloat(max(visibleSampleCount, 1)) / max(bounds.width, 1)
+            let delta = panDelta * samplesPerPoint
+            applyViewport(startSampleFloat: viewportStartSampleFloat + delta, visibleSampleCount: visibleSampleCount, pushToModel: true)
+        case .verticalScroll:
+            let dominantDelta = abs(event.scrollingDeltaY) >= abs(event.scrollingDeltaX) ? event.scrollingDeltaY : event.scrollingDeltaX
+            let adjustedDelta = adjustedPanDelta(from: dominantDelta, event: event)
+            applyVerticalScrollOffset(verticalScrollOffset + adjustedDelta)
         }
 
-        for (index, annotation) in visibleAnnotations.enumerated() {
-            let startX = xPosition(for: annotation.startSample, totalWidth: bounds.width)
-            let endX = xPosition(for: annotation.endSample, totalWidth: bounds.width)
-            let y = WaveformSurface.rulerHeight + 6 + CGFloat(index % 3) * 20
-            let rect = NSRect(x: startX, y: y, width: max(endX - startX, 48), height: 16)
+        resetScrollGestureModeIfNeeded(for: event)
+    }
 
-            palette.selection.setFill()
-            NSBezierPath(roundedRect: rect, xRadius: 4, yRadius: 4).fill()
+    override func magnify(with event: NSEvent) {
+        guard let session else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        let factor = max(0.5, min(1.5, 1 - event.magnification))
+        zoom(by: factor, anchoredAtX: point.x, session: session)
+    }
 
-            let attributes: [NSAttributedString.Key: Any] = [
-                .font: NSFont.monospacedSystemFont(ofSize: 10, weight: .medium),
-                .foregroundColor: palette.rulerText
-            ]
-            annotation.title.draw(in: rect.insetBy(dx: 4, dy: 2), withAttributes: attributes)
+    override func mouseMoved(with event: NSEvent) {
+        guard let session else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        hoveredSample = sampleIndex(for: point.x, session: session)
+        hoverChanged?(hoveredSample)
+        updateCursorShape(at: point, session: session)
+        needsDisplay = true
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let session else { return }
+        window?.makeFirstResponder(self)
+        let point = convert(event.locationInWindow, from: nil)
+
+        if event.clickCount == 2 {
+            if nearestCursorIndex(to: point.x, session: session) == nil {
+                zoomToFitRequested?()
+            }
+            return
         }
+
+        if let cursorIndex = nearestCursorIndex(to: point.x, session: session) {
+            draggingCursorIndex = cursorIndex
+            cursorDragBegan?()
+            return
+        }
+
+        if event.modifierFlags.contains(.shift) {
+            rangeSelectionAnchor = sampleIndex(for: point.x, session: session)
+            selectionChanged?(nil)
+            return
+        }
+
+        if let channel = channel(at: point.y) {
+            channelSelected?(channel)
+        }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let session else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        let sample = sampleIndex(for: point.x, session: session)
+
+        if let cursorIndex = draggingCursorIndex {
+            let snapped = event.modifierFlags.contains(.option) ? sample : snappedSample(sample, session: session)
+            cursorMoved?(cursorIndex, snapped)
+            return
+        }
+
+        if let anchor = rangeSelectionAnchor {
+            selectionChanged?(min(anchor, sample)...max(anchor, sample))
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        _ = event
+        draggingCursorIndex = nil
+        rangeSelectionAnchor = nil
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        _ = event
+        hoveredSample = nil
+        hoverChanged?(nil)
+        NSCursor.arrow.set()
+        needsDisplay = true
+    }
+
+    override func keyDown(with event: NSEvent) {
+        switch event.charactersIgnoringModifiers {
+        case "+", "=":
+            if let session {
+                zoom(by: 0.5, anchoredAtX: bounds.midX, session: session)
+            }
+        case "-":
+            if let session {
+                zoom(by: 2.0, anchoredAtX: bounds.midX, session: session)
+            }
+        case "f", "0":
+            zoomToFitRequested?()
+        default:
+            super.keyDown(with: event)
+        }
+    }
+
+    /// Snaps a dragged cursor to the nearest edge of the selected channel. Hold Option to place freely.
+    private func snappedSample(_ sample: Int, session: CaptureSession) -> Int {
+        let samplesPerPoint = CGFloat(max(visibleSampleCount, 1)) / max(bounds.width, 1)
+        let radius = Int((Self.snapDistance * samplesPerPoint).rounded(.up))
+        guard radius > 0, radius <= 200_000, selectedChannelIndex < session.channelCount else { return sample }
+        return ChannelEdgeStatistics.nearestEdge(samples: session.samples, channel: selectedChannelIndex, around: sample, radius: radius) ?? sample
+    }
+
+    private func updateCursorShape(at point: NSPoint, session: CaptureSession) {
+        if draggingCursorIndex != nil || nearestCursorIndex(to: point.x, session: session) != nil {
+            NSCursor.resizeLeftRight.set()
+        } else {
+            NSCursor.arrow.set()
+        }
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let session else { return nil }
+        let point = convert(event.locationInWindow, from: nil)
+        contextMenuPoint = point
+        let menu = NSMenu(title: "Waveform")
+
+        if let cursorIndex = nearestCursorIndex(to: point.x, session: session) {
+            menu.addItem(item("Remove Cursor C\(cursorIndex + 1)", #selector(contextRemoveCursor(_:)), tag: cursorIndex))
+        } else {
+            menu.addItem(item("Add Cursor Here", #selector(contextAddCursor(_:))))
+        }
+
+        if session.selectedRange != nil {
+            menu.addItem(item("Zoom to Selection", #selector(contextZoomToSelection(_:))))
+            menu.addItem(item("Clear Selection", #selector(contextClearSelection(_:))))
+        }
+        menu.addItem(item("Zoom to Fit", #selector(contextZoomToFit(_:))))
+
+        if let channel = channel(at: point.y) {
+            menu.addItem(.separator())
+            menu.addItem(item("Rename \(session.channelLabels[safe: channel] ?? "D\(channel)")…", #selector(contextRenameChannel(_:)), tag: channel))
+        }
+
+        return menu
+    }
+
+    private func item(_ title: String, _ action: Selector, tag: Int = 0) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        item.target = self
+        item.tag = tag
+        return item
+    }
+
+    @objc private func contextAddCursor(_ sender: NSMenuItem) {
+        guard let session, let point = contextMenuPoint else { return }
+        cursorAddRequested?(snappedSample(sampleIndex(for: point.x, session: session), session: session))
+    }
+
+    @objc private func contextRemoveCursor(_ sender: NSMenuItem) {
+        cursorRemoveRequested?(sender.tag)
+    }
+
+    @objc private func contextZoomToSelection(_ sender: NSMenuItem) {
+        zoomToSelectionRequested?()
+    }
+
+    @objc private func contextClearSelection(_ sender: NSMenuItem) {
+        selectionChanged?(nil)
+    }
+
+    @objc private func contextZoomToFit(_ sender: NSMenuItem) {
+        zoomToFitRequested?()
+    }
+
+    @objc private func contextRenameChannel(_ sender: NSMenuItem) {
+        renameChannelRequested?(sender.tag)
+    }
+
+    // MARK: Accessibility
+
+    override func accessibilityChildren() -> [Any]? {
+        guard let session, !session.samples.isEmpty else { return [] }
+        let visibleRange = viewportRange(totalSamples: session.totalSamples)
+        var elements: [NSAccessibilityElement] = []
+
+        for channel in 0..<session.channelCount {
+            let rect = laneRect(channel)
+            guard rect.maxY > WaveformSurface.rulerHeight, rect.minY < bounds.height else { continue }
+            let name = session.channelLabels[safe: channel] ?? "D\(channel)"
+            var description = name
+            if visibleRange.count <= Self.maximumMeasuredSamples {
+                let statistics = ChannelEdgeStatistics.measure(samples: session.samples, channel: channel, range: visibleRange)
+                let edges = statistics.risingEdges + statistics.fallingEdges
+                if let frequency = statistics.frequency(sampleRateHz: session.sampleRateHz) {
+                    description += ", \(AppModel.frequencyText(hertz: frequency)), \(Int((statistics.dutyCycle * 100).rounded())) percent high"
+                } else if edges == 0 {
+                    description += statistics.highSamples > 0 ? ", steady high" : ", steady low"
+                } else {
+                    description += ", \(edges) edges in view"
+                }
+            }
+            if channel == selectedChannelIndex {
+                description += ", selected"
+            }
+            elements.append(accessibilityElement(label: description, rect: rect))
+        }
+
+        for (index, cursor) in session.cursorSamples.enumerated() {
+            let x = xPosition(for: cursor, totalWidth: bounds.width)
+            guard x >= 0, x <= bounds.width else { continue }
+            let time = humanizedTimeLabel(forSamples: cursor, session: session)
+            elements.append(accessibilityElement(label: "Cursor C\(index + 1) at \(time)", rect: NSRect(x: x - 4, y: 0, width: 8, height: bounds.height)))
+        }
+
+        for annotation in session.annotations where annotation.endSample >= visibleRange.lowerBound && annotation.startSample < visibleRange.upperBound {
+            let x = xPosition(for: annotation.startSample, totalWidth: bounds.width)
+            let lane = session.channelCount + (session.decoderLaneTitles.firstIndex(of: annotation.laneTitle) ?? 0)
+            let rect = laneRect(lane)
+            elements.append(accessibilityElement(label: "\(annotation.laneTitle) \(annotation.title), \(annotation.detail)", rect: NSRect(x: x, y: rect.minY, width: 8, height: rect.height)))
+        }
+
+        return elements
+    }
+
+    private func accessibilityElement(label: String, rect: NSRect) -> NSAccessibilityElement {
+        let element = NSAccessibilityElement()
+        element.setAccessibilityRole(.staticText)
+        element.setAccessibilityLabel(label)
+        element.setAccessibilityParent(self)
+        if let window {
+            let windowRect = convert(rect, to: nil)
+            element.setAccessibilityFrame(window.convertToScreen(windowRect))
+        }
+        return element
+    }
+
+    // MARK: Viewport
+
+    private func cursorMeasurementDetails(session: CaptureSession) -> [Int: (left: String?, right: String?)] {
+        guard !session.cursorSamples.isEmpty else { return [:] }
+
+        var details: [Int: (left: String?, right: String?)] = [:]
+
+        for (index, cursorSample) in session.cursorSamples.enumerated() {
+            var leftDistance: Int?
+            var rightDistance: Int?
+            var rightIsCursor = false
+
+            for (otherIndex, otherCursorSample) in session.cursorSamples.enumerated() where otherIndex != index {
+                if otherCursorSample < cursorSample {
+                    let candidate = cursorSample - otherCursorSample
+                    leftDistance = min(leftDistance ?? candidate, candidate)
+                } else if otherCursorSample > cursorSample {
+                    let candidate = otherCursorSample - cursorSample
+                    if candidate < (rightDistance ?? .max) {
+                        rightDistance = candidate
+                        rightIsCursor = true
+                    }
+                }
+            }
+
+            if let hoveredSample, leftDistance == nil, rightDistance == nil {
+                if hoveredSample < cursorSample {
+                    leftDistance = cursorSample - hoveredSample
+                } else if hoveredSample > cursorSample {
+                    rightDistance = hoveredSample - cursorSample
+                }
+            }
+
+            let leftLabel = leftDistance.map { "← \(humanizedTimeLabel(forSamples: $0, session: session))" }
+            let rightLabel = rightDistance.map { distance -> String in
+                let time = humanizedTimeLabel(forSamples: distance, session: session)
+                guard rightIsCursor, distance > 0 else { return "\(time) →" }
+                let hertz = Double(session.sampleRateHz) / Double(distance)
+                return "\(time) · \(AppModel.frequencyText(hertz: hertz)) →"
+            }
+            details[index] = (left: leftLabel, right: rightLabel)
+        }
+
+        return details
+    }
+
+    private func humanizedTimeLabel(forSamples sampleDistance: Int, session: CaptureSession) -> String {
+        let seconds = Double(abs(sampleDistance)) / Double(max(session.sampleRateHz, 1))
+        return humanizedTimeLabel(for: seconds)
+    }
+
+    private func sampleIndex(for x: CGFloat, session: CaptureSession) -> Int {
+        Int(samplePosition(for: x, session: session).rounded(.toNearestOrAwayFromZero))
+    }
+
+    private func nearestCursorIndex(to x: CGFloat, session: CaptureSession) -> Int? {
+        let threshold: CGFloat = 8
+        var best: (index: Int, distance: CGFloat)?
+        for (index, cursor) in session.cursorSamples.enumerated() {
+            let distance = abs(xPosition(for: cursor, totalWidth: bounds.width) - x)
+            if distance <= threshold, distance < (best?.distance ?? .greatestFiniteMagnitude) {
+                best = (index, distance)
+            }
+        }
+        return best?.index
     }
 
     private func viewportRange(totalSamples: Int) -> Range<Int> {
@@ -563,13 +1001,15 @@ final class WaveformNSView: NSView {
 
     func setVerticalScrollOffset(_ offset: CGFloat, fromModel: Bool) {
         _ = fromModel
-        verticalScrollOffset = max(offset, 0)
+        let clampedOffset = max(offset, 0)
+        guard verticalScrollOffset != clampedOffset else { return }
+        verticalScrollOffset = clampedOffset
         needsDisplay = true
     }
 
     private func applyVerticalScrollOffset(_ offset: CGFloat) {
-        guard let session else { return }
-        let contentHeight = CGFloat(session.channelCount) * WaveformSurface.laneHeight
+        guard session != nil else { return }
+        let contentHeight = CGFloat(laneCount) * WaveformSurface.laneHeight
         let visibleHeight = max(bounds.height - WaveformSurface.rulerHeight, 1)
         let maxOffset = max(contentHeight - visibleHeight, 0)
         let clampedOffset = min(max(offset, 0), maxOffset)
@@ -589,60 +1029,6 @@ final class WaveformNSView: NSView {
         let fraction = min(max(x / max(bounds.width, 1), 0), 1)
         let sample = viewportStartSampleFloat + fraction * CGFloat(max(visibleSampleCount - 1, 1))
         return min(max(sample, 0), CGFloat(max(session.totalSamples - 1, 0)))
-    }
-
-    private func sampleIndex(for x: CGFloat, session: CaptureSession) -> Int {
-        Int(samplePosition(for: x, session: session).rounded(.toNearestOrAwayFromZero))
-    }
-
-    private func nearestCursorIndex(to x: CGFloat, session: CaptureSession) -> Int? {
-        let threshold: CGFloat = 8
-        for (index, cursor) in session.cursorSamples.enumerated() {
-            if abs(xPosition(for: cursor, totalWidth: bounds.width) - x) <= threshold {
-                return index
-            }
-        }
-        return nil
-    }
-
-    private func cursorMeasurementDetails(session: CaptureSession) -> [Int: (left: String?, right: String?)] {
-        guard !session.cursorSamples.isEmpty else { return [:] }
-
-        var details: [Int: (left: String?, right: String?)] = [:]
-
-        for (index, cursorSample) in session.cursorSamples.enumerated() {
-            var leftDistance: Int?
-            var rightDistance: Int?
-
-            if let hoveredSample {
-                if hoveredSample < cursorSample {
-                    leftDistance = cursorSample - hoveredSample
-                } else if hoveredSample > cursorSample {
-                    rightDistance = hoveredSample - cursorSample
-                }
-            }
-
-            for (otherIndex, otherCursorSample) in session.cursorSamples.enumerated() where otherIndex != index {
-                if otherCursorSample < cursorSample {
-                    let candidate = cursorSample - otherCursorSample
-                    leftDistance = min(leftDistance ?? candidate, candidate)
-                } else if otherCursorSample > cursorSample {
-                    let candidate = otherCursorSample - cursorSample
-                    rightDistance = min(rightDistance ?? candidate, candidate)
-                }
-            }
-
-            let leftLabel = leftDistance.map { "← \(humanizedTimeLabel(forSamples: $0, session: session))" }
-            let rightLabel = rightDistance.map { "\(humanizedTimeLabel(forSamples: $0, session: session)) →" }
-            details[index] = (left: leftLabel, right: rightLabel)
-        }
-
-        return details
-    }
-
-    private func humanizedTimeLabel(forSamples sampleDistance: Int, session: CaptureSession) -> String {
-        let seconds = Double(abs(sampleDistance)) / Double(max(session.sampleRateHz, 1))
-        return humanizedTimeLabel(for: seconds)
     }
 
     private func humanizedTimeLabel(for seconds: Double) -> String {
@@ -690,6 +1076,54 @@ final class WaveformNSView: NSView {
     }
 }
 
+private struct MeasurementKey: Equatable {
+    let sessionID: UUID
+    let totalSamples: Int
+    let channel: Int
+    let range: Range<Int>
+}
+
+private struct SessionRenderToken: Equatable {
+    let sessionID: UUID
+    let sampleRateHz: Int
+    let channelCount: Int
+    let totalSamples: Int
+    let triggerSampleIndex: Int?
+    let selectedRangeLowerBound: Int?
+    let selectedRangeUpperBound: Int?
+    let cursorSamples: [Int]
+    let channelLabels: [String]
+    let annotationSignature: Int
+
+    init(session: CaptureSession) {
+        sessionID = session.id
+        sampleRateHz = session.sampleRateHz
+        channelCount = session.channelCount
+        totalSamples = session.totalSamples
+        triggerSampleIndex = session.displayedTriggerSampleIndex
+        selectedRangeLowerBound = session.selectedRangeLowerBound
+        selectedRangeUpperBound = session.selectedRangeUpperBound
+        cursorSamples = session.cursorSamples
+        channelLabels = session.channelLabels
+
+        var hasher = Hasher()
+        for annotation in session.annotations {
+            hasher.combine(annotation.id)
+            hasher.combine(annotation.startSample)
+            hasher.combine(annotation.endSample)
+            hasher.combine(annotation.title)
+            hasher.combine(annotation.laneTitle)
+        }
+        annotationSignature = hasher.finalize()
+    }
+}
+
+extension Array {
+    subscript(safe index: Int) -> Element? {
+        indices.contains(index) ? self[index] : nil
+    }
+}
+
 private protocol WaveformPalette {
     var background: NSColor { get }
     var rulerBackground: NSColor { get }
@@ -703,6 +1137,10 @@ private protocol WaveformPalette {
     var cursorB: NSColor { get }
     var selection: NSColor { get }
     var selectedLane: NSColor { get }
+    var decoderLaneBackground: NSColor { get }
+    var annotationFill: NSColor { get }
+    var annotationStroke: NSColor { get }
+    var annotationText: NSColor { get }
 }
 
 private struct StandardPalette: WaveformPalette {
@@ -718,6 +1156,10 @@ private struct StandardPalette: WaveformPalette {
     let cursorB = NSColor.systemTeal.blended(withFraction: 0.12, of: .white) ?? .systemTeal
     let selection = NSColor.selectedControlColor.withAlphaComponent(0.12)
     let selectedLane = NSColor.selectedControlColor.withAlphaComponent(0.16)
+    let decoderLaneBackground = NSColor(calibratedRed: 0.135, green: 0.128, blue: 0.170, alpha: 1)
+    let annotationFill = NSColor(calibratedRed: 0.42, green: 0.36, blue: 0.78, alpha: 0.55)
+    let annotationStroke = NSColor(calibratedRed: 0.70, green: 0.64, blue: 1.0, alpha: 0.9)
+    let annotationText = NSColor.white
 }
 
 private struct HighContrastPalette: WaveformPalette {
@@ -733,4 +1175,8 @@ private struct HighContrastPalette: WaveformPalette {
     let cursorB = NSColor.systemCyan
     let selection = NSColor.white.withAlphaComponent(0.18)
     let selectedLane = NSColor.white.withAlphaComponent(0.08)
+    let decoderLaneBackground = NSColor(calibratedWhite: 0.06, alpha: 1)
+    let annotationFill = NSColor.systemPurple
+    let annotationStroke = NSColor.white
+    let annotationText = NSColor.white
 }

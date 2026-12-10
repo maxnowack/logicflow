@@ -190,9 +190,10 @@ actor MockAcquisitionService: AcquisitionServing {
             Task {
                 continuation.yield(.header(channelCount: plan.configuration.channelCount, sampleRateHz: plan.configuration.sampleRateMHz * 1_000_000))
                 try? await Task.sleep(for: .milliseconds(70))
-                let totalSampleCount = chunks.reduce(0) { $0 + $1.samples.count }
-                let triggerIndex = max(totalSampleCount / 3, 8)
-                continuation.yield(.triggerObserved(sampleIndex: triggerIndex))
+                let allSamples = chunks.flatMap(\.samples)
+                if let triggerIndex = plan.configuration.trigger.firstMatch(in: allSamples, startingAt: max(allSamples.count / 10, 1)) {
+                    continuation.yield(.triggerObserved(sampleIndex: triggerIndex))
+                }
 
                 for (index, chunk) in chunks.enumerated() {
                     if stoppedSessionIDs.contains(sessionID) {

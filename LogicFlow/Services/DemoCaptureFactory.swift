@@ -9,7 +9,8 @@ enum DemoCaptureFactory: Sendable {
         let createdAt = Date()
         let sampleRateHz = 8_000_000
         let channelLabels = Array(DeviceProfile.weActLogicAnalyzerV1.preferredChannelLabels.prefix(channelCount))
-        let triggerSampleIndex = sampleCount / 3
+        let trigger = TriggerConfiguration(kind: .rising, channel: 3)
+        let triggerSampleIndex = trigger.firstMatch(in: samples, startingAt: sampleCount / 3) ?? sampleCount / 3
         let cursorSamples = [sampleCount / 4, sampleCount / 2]
         let selectedRangeLowerBound = sampleCount / 3
         let selectedRangeUpperBound = sampleCount / 3 + 600
@@ -25,6 +26,7 @@ enum DemoCaptureFactory: Sendable {
             channelCount: channelCount,
             channelLabels: channelLabels,
             triggerSampleIndex: triggerSampleIndex,
+            trigger: trigger,
             samples: samples,
             cursorSamples: cursorSamples,
             selectedRangeLowerBound: selectedRangeLowerBound,

@@ -122,6 +122,93 @@ final class AppModelTests: XCTestCase {
         XCTAssertFalse(annotations.isEmpty)
         XCTAssertEqual(annotations.first?.decoderID, "uart")
     }
+
+    /// A decoder mistake must not lock the analyzer: capture stays available.
+    func testUsageErrorKeepsCaptureAvailable() async throws {
+        let service = MockAcquisitionService(initialScenario: .readyDevice)
+        let model = await MainActor.run { AppModel(service: service, documentStore: SessionDocumentStore()) }
+
+        await model.handleLaunch()
+        await model.startCapture()
+        await model.runDecoder(DecoderConfiguration(decoderID: "i2c", channelMap: [:]))
+
+        let state = await MainActor.run { model.appState }
+        let error = await MainActor.run { model.lastError }
+        let canCapture = await MainActor.run { model.canStartCapture }
+
+        XCTAssertEqual(state, .captureComplete)
+        XCTAssertEqual(error?.resolvedRecoveryAction, .reviewDecoderChannels)
+        XCTAssertTrue(canCapture)
+    }
+
+    /// The alert's primary button reconnects instead of only closing the alert.
+    func testRecoveryReconnectsAfterDeviceError() async throws {
+        let service = MockAcquisitionService(initialScenario: .disconnectDuringCapture)
+        let model = await MainActor.run { AppModel(service: service, documentStore: SessionDocumentStore()) }
+        await MainActor.run { model.selectedScenario = .disconnectDuringCapture }
+
+        await model.handleLaunch()
+        await model.startCapture()
+        let error = try await MainActor.run { try XCTUnwrap(model.lastError) }
+        await model.performRecovery(for: error)
+
+        let state = await MainActor.run { model.appState }
+        let problem = await MainActor.run { model.activeProblem }
+        XCTAssertEqual(state, .captureComplete)
+        XCTAssertNil(problem)
+    }
+
+    /// A second capture must not throw the first one away.
+    func testNewCaptureKeepsPreviousCaptureInHistory() async throws {
+        let service = MockAcquisitionService(initialScenario: .readyDevice)
+        let model = await MainActor.run { AppModel(service: service, documentStore: SessionDocumentStore()) }
+
+        await model.handleLaunch()
+        await model.startCapture()
+        let firstID = try await MainActor.run { try XCTUnwrap(model.currentSession?.id) }
+        await MainActor.run { model.renameChannel(0, to: "CLK") }
+        await model.startCapture()
+
+        let historyIDs = await MainActor.run { model.captureHistory.map(\.id) }
+        let unsaved = await MainActor.run { model.unsavedSessionIDs }
+        XCTAssertEqual(historyIDs.count, 2)
+        XCTAssertTrue(historyIDs.contains(firstID))
+        XCTAssertTrue(unsaved.contains(firstID))
+
+        await MainActor.run { model.showCapture(firstID) }
+        let label = await MainActor.run { model.currentSession?.channelLabels.first }
+        XCTAssertEqual(label, "CLK")
+    }
+
+    /// Immediate captures carry no trigger, so no TRG marker is drawn.
+    func testImmediateCaptureShowsNoTriggerMarker() async throws {
+        let service = MockAcquisitionService(initialScenario: .readyDevice)
+        let model = await MainActor.run { AppModel(service: service, documentStore: SessionDocumentStore()) }
+
+        await model.handleLaunch()
+        await model.startCapture()
+        let immediateMarker = await MainActor.run { model.currentSession?.displayedTriggerSampleIndex }
+        XCTAssertNil(immediateMarker)
+
+        await MainActor.run { model.captureConfiguration.trigger = TriggerConfiguration(kind: .falling, channel: 1) }
+        await model.startCapture()
+        let session = try await MainActor.run { try XCTUnwrap(model.currentSession) }
+        let marker = try XCTUnwrap(session.displayedTriggerSampleIndex)
+        XCTAssertEqual(session.samples[marker - 1] & 0b10, 0b10)
+        XCTAssertEqual(session.samples[marker] & 0b10, 0)
+    }
+
+    func testCaptureLengthIsClampedToMemoryBudget() async throws {
+        var config = CaptureConfiguration.default
+        config.sampleRateMHz = 24
+        config.captureLimit = CaptureLimit(mode: .durationMilliseconds, value: 60_000)
+        let clamped = config.clampedForCapture
+        XCTAssertLessThanOrEqual(clamped.expectedSampleCount, CaptureConfiguration.maximumSampleCount)
+        XCTAssertEqual(clamped.captureLimit.value, config.maximumDurationMilliseconds)
+
+        config.captureLimit.value = 0
+        XCTAssertEqual(config.clampedForCapture.captureLimit.value, 1)
+    }
 }
 
 private actor ScriptedAcquisitionService: AcquisitionServing {

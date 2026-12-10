@@ -158,6 +158,7 @@ struct CaptureSession: Codable {
     var channelCount: Int
     var channelLabels: [String]
     var triggerSampleIndex: Int?
+    var trigger: TriggerConfiguration?
     var samples: [UInt16]
     var cursorSamples: [Int]
     var selectedRangeLowerBound: Int?

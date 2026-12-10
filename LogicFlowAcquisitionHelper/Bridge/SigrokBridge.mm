@@ -57,14 +57,26 @@ typedef int (*sr_log_loglevel_set_fn)(int loglevel);
 typedef void (*g_slist_free_fn)(GSList *list);
 typedef GVariant *(*g_variant_new_uint64_fn)(uint64_t value);
 typedef void (*g_variant_unref_fn)(GVariant *value);
+struct sr_trigger;
+struct sr_trigger_stage;
+typedef struct sr_trigger *(*sr_trigger_new_fn)(const char *name);
+typedef void (*sr_trigger_free_fn)(struct sr_trigger *trig);
+typedef struct sr_trigger_stage *(*sr_trigger_stage_add_fn)(struct sr_trigger *trig);
+typedef int (*sr_trigger_match_add_fn)(struct sr_trigger_stage *stage, struct sr_channel *ch, int trigger_match, float value);
+typedef int (*sr_session_trigger_set_fn)(struct sr_session *session, struct sr_trigger *trig);
 
 static constexpr int SR_OK = 0;
-static constexpr int SR_LOG_ERR = 1;
+static constexpr int SR_LOG_INFO = 3;
 static constexpr uint16_t SR_DF_HEADER = 10000;
 static constexpr uint16_t SR_DF_END = 10001;
 static constexpr uint16_t SR_DF_TRIGGER = 10003;
 static constexpr uint16_t SR_DF_LOGIC = 10004;
 static constexpr uint32_t SR_CONF_SAMPLERATE = 30000;
+static constexpr uint32_t SR_CONF_CAPTURE_RATIO = 30001;
+static constexpr int SR_TRIGGER_RISING = 3;
+static constexpr int SR_TRIGGER_FALLING = 4;
+/// Share of the capture recorded before the trigger fires, in percent.
+static constexpr uint64_t LFH_PRE_TRIGGER_PERCENT = 10;
 static constexpr uint32_t SR_CONF_LIMIT_MSEC = 50000;
 static constexpr uint32_t SR_CONF_LIMIT_SAMPLES = 50001;
 
@@ -75,6 +87,7 @@ static constexpr uint32_t SR_CONF_LIMIT_SAMPLES = 50001;
 @property (nonatomic, copy) NSString *captureID;
 @property (nonatomic, assign) struct sr_session *session;
 @property (nonatomic, assign) struct sr_dev_inst *device;
+@property (nonatomic, assign) struct sr_trigger *trigger;
 @property (nonatomic, assign) uint64_t sampleRateHz;
 @property (nonatomic, assign) NSInteger channelCount;
 @property (nonatomic, assign) NSUInteger expectedSamples;
@@ -101,6 +114,26 @@ static void LFHSigrokDatafeedCallback(const struct sr_dev_inst *sdi, const struc
     NSMutableDictionary<NSString *, NSValue *> *_devicePointers;
     NSMutableDictionary<NSString *, NSDictionary *> *_deviceMetadata;
     NSMutableDictionary<NSString *, LFHSigrokCaptureState *> *_captureStates;
+}
+
++ (BOOL)isLikelyFX2AnalyzerWithDriverName:(NSString *)driverName
+                           driverLongName:(NSString *)driverLongName
+                                   vendor:(NSString *)vendor
+                                    model:(NSString *)model {
+    NSString *haystack = [@[driverName, driverLongName, vendor, model] componentsJoinedByString:@" "].lowercaseString;
+    NSArray<NSString *> *keywords = @[@"fx2", @"fx2lafw", @"logic", @"analyzer", @"saleae", @"weact", @"cy7c68013"];
+    for (NSString *keyword in keywords) {
+        if ([haystack containsString:keyword]) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
++ (NSDictionary *)userInfoForSigrokFailureWithCode:(NSInteger)code
+                                       description:(NSString *)description
+                                        diagnostics:(NSString *)diagnostics {
+    return @{NSLocalizedDescriptionKey: description, @"diagnostics": diagnostics, @"sigrokCode": @(code)};
 }
 
 + (NSString *)stringFromCString:(const char *)value {
@@ -250,19 +283,26 @@ static void LFHSigrokDatafeedCallback(const struct sr_dev_inst *sdi, const struc
     NSString *sigrokPath = nil;
     NSString *sigrokDecodePath = nil;
     NSString *glibPath = nil;
+    NSString *frameworksPath = [NSBundle mainBundle].privateFrameworksPath;
     _sigrokHandle = [SigrokBridge openLibraryFromCandidates:@[
+        frameworksPath != nil ? [frameworksPath stringByAppendingPathComponent:@"libsigrok.4.dylib"] : @"",
+        frameworksPath != nil ? [frameworksPath stringByAppendingPathComponent:@"libsigrok.dylib"] : @"",
         @"libsigrok.dylib",
         @"/opt/homebrew/lib/libsigrok.dylib",
         @"/opt/homebrew/opt/libsigrok/lib/libsigrok.dylib",
         @"/usr/local/lib/libsigrok.dylib"
     ] resolvedPath:&sigrokPath];
     _sigrokDecodeHandle = [SigrokBridge openLibraryFromCandidates:@[
+        frameworksPath != nil ? [frameworksPath stringByAppendingPathComponent:@"libsigrokdecode.4.dylib"] : @"",
+        frameworksPath != nil ? [frameworksPath stringByAppendingPathComponent:@"libsigrokdecode.dylib"] : @"",
         @"libsigrokdecode.dylib",
         @"/opt/homebrew/lib/libsigrokdecode.dylib",
         @"/opt/homebrew/opt/libsigrokdecode/lib/libsigrokdecode.dylib",
         @"/usr/local/lib/libsigrokdecode.dylib"
     ] resolvedPath:&sigrokDecodePath];
     _glibHandle = [SigrokBridge openLibraryFromCandidates:@[
+        frameworksPath != nil ? [frameworksPath stringByAppendingPathComponent:@"libglib-2.0.0.dylib"] : @"",
+        frameworksPath != nil ? [frameworksPath stringByAppendingPathComponent:@"libglib-2.0.dylib"] : @"",
         @"libglib-2.0.dylib",
         @"/opt/homebrew/lib/libglib-2.0.dylib",
         @"/opt/homebrew/opt/glib/lib/libglib-2.0.dylib",
@@ -275,7 +315,7 @@ static void LFHSigrokDatafeedCallback(const struct sr_dev_inst *sdi, const struc
     sr_init_fn sr_init_ptr = (sr_init_fn)[self sigrokSymbol:"sr_init"];
     sr_log_loglevel_set_fn sr_log_loglevel_set_ptr = (sr_log_loglevel_set_fn)[self sigrokSymbol:"sr_log_loglevel_set"];
     if (sr_log_loglevel_set_ptr != NULL) {
-        sr_log_loglevel_set_ptr(SR_LOG_ERR);
+        sr_log_loglevel_set_ptr(SR_LOG_INFO);
     }
     if (sr_init_ptr != NULL) {
         sr_init_ptr(&_context);
@@ -404,6 +444,10 @@ static void LFHSigrokDatafeedCallback(const struct sr_dev_inst *sdi, const struc
                 NSUInteger channelCount = [SigrokBridge countList:sr_dev_inst_channels_get_ptr(device)];
                 NSString *identifier = [SigrokBridge deviceIdentifierWithDriverName:driverName connection:connection serial:serial vendor:vendor model:model];
 
+                if (![SigrokBridge isLikelyFX2AnalyzerWithDriverName:driverName driverLongName:driverLongName vendor:vendor model:model]) {
+                    continue;
+                }
+
                 NSDictionary *metadata = @{
                     @"id": identifier,
                     @"displayName": [SigrokBridge displayNameWithVendor:vendor model:model driverName:driverName driverLongName:driverLongName],
@@ -432,12 +476,74 @@ static void LFHSigrokDatafeedCallback(const struct sr_dev_inst *sdi, const struc
     }
 }
 
+- (BOOL)validateDeviceWithID:(NSString *)deviceID
+                      error:(NSError * _Nullable __autoreleasing *)error {
+    @synchronized (self) {
+        if (_context == NULL) {
+            if (error != NULL) {
+                *error = [NSError errorWithDomain:@"LogicFlowAcquisitionHelper"
+                                             code:120
+                                         userInfo:[SigrokBridge userInfoForSigrokFailureWithCode:120
+                                                                                   description:@"libsigrok is unavailable on this Mac"
+                                                                                   diagnostics:@"SigrokBridge context was nil while validating device"]];
+            }
+            return NO;
+        }
+
+        NSValue *deviceValue = _devicePointers[deviceID];
+        if (deviceValue == nil) {
+            if (error != NULL) {
+                *error = [NSError errorWithDomain:@"LogicFlowAcquisitionHelper"
+                                             code:121
+                                         userInfo:[SigrokBridge userInfoForSigrokFailureWithCode:121
+                                                                                   description:@"The selected analyzer is no longer available"
+                                                                                   diagnostics:[NSString stringWithFormat:@"No scanned sigrok device found for %@", deviceID]]];
+            }
+            return NO;
+        }
+
+        sr_dev_open_fn sr_dev_open_ptr = (sr_dev_open_fn)[self sigrokSymbol:"sr_dev_open"];
+        sr_dev_close_fn sr_dev_close_ptr = (sr_dev_close_fn)[self sigrokSymbol:"sr_dev_close"];
+        if (sr_dev_open_ptr == NULL || sr_dev_close_ptr == NULL) {
+            if (error != NULL) {
+                *error = [NSError errorWithDomain:@"LogicFlowAcquisitionHelper"
+                                             code:122
+                                         userInfo:[SigrokBridge userInfoForSigrokFailureWithCode:122
+                                                                                   description:@"Required sigrok runtime symbols are missing"
+                                                                                   diagnostics:@"validateDeviceWithID required sr_dev_open/sr_dev_close"]];
+            }
+            return NO;
+        }
+
+        struct sr_dev_inst *device = (struct sr_dev_inst *)deviceValue.pointerValue;
+        int openStatus = sr_dev_open_ptr(device);
+        if (openStatus != SR_OK) {
+            if (error != NULL) {
+                NSDictionary *metadata = _deviceMetadata[deviceID] ?: @{};
+                NSString *driverName = metadata[@"driverName"] ?: @"unknown";
+                NSString *connectionID = metadata[@"connectionID"] ?: @"<unknown>";
+                *error = [NSError errorWithDomain:@"LogicFlowAcquisitionHelper"
+                                             code:123
+                                         userInfo:[SigrokBridge userInfoForSigrokFailureWithCode:123
+                                                                                   description:@"The analyzer was found but could not be opened"
+                                                                                   diagnostics:[NSString stringWithFormat:@"sr_dev_open failed for driver=%@ conn=%@ status=%d", driverName, connectionID, openStatus]]];
+            }
+            return NO;
+        }
+
+        sr_dev_close_ptr(device);
+        return YES;
+    }
+}
+
 - (BOOL)startCaptureWithID:(NSString *)captureID
                   deviceID:(NSString *)deviceID
               sampleRateHz:(unsigned long long)sampleRateHz
               channelCount:(NSInteger)channelCount
                  limitMode:(NSString *)limitMode
                 limitValue:(NSInteger)limitValue
+               triggerKind:(NSString *)triggerKind
+            triggerChannel:(NSInteger)triggerChannel
                      error:(NSError * _Nullable __autoreleasing *)error {
     @synchronized (self) {
         if (_context == NULL) {
@@ -487,8 +593,26 @@ static void LFHSigrokDatafeedCallback(const struct sr_dev_inst *sdi, const struc
 
         GSList *channels = sr_dev_inst_channels_get_ptr(device);
         NSInteger index = 0;
+        struct sr_channel *triggerChannelPointer = NULL;
         for (GSList *node = channels; node != NULL; node = node->next, index++) {
             sr_dev_channel_enable_ptr((struct sr_channel *)node->data, index < channelCount ? 1 : 0);
+            if (index == triggerChannel) {
+                triggerChannelPointer = (struct sr_channel *)node->data;
+            }
+        }
+
+        int triggerMatch = 0;
+        if ([triggerKind isEqualToString:@"rising"]) {
+            triggerMatch = SR_TRIGGER_RISING;
+        } else if ([triggerKind isEqualToString:@"falling"]) {
+            triggerMatch = SR_TRIGGER_FALLING;
+        }
+        if (triggerMatch != 0 && (triggerChannelPointer == NULL || triggerChannel >= channelCount)) {
+            sr_dev_close_ptr(device);
+            if (error != NULL) {
+                *error = [NSError errorWithDomain:@"LogicFlowAcquisitionHelper" code:110 userInfo:@{NSLocalizedDescriptionKey: @"The trigger channel is not part of this capture"}];
+            }
+            return NO;
         }
 
         GVariant *sampleRateVariant = g_variant_new_uint64_ptr(sampleRateHz);
@@ -502,16 +626,39 @@ static void LFHSigrokDatafeedCallback(const struct sr_dev_inst *sdi, const struc
             return NO;
         }
 
+        uint64_t limitSamples = [limitMode isEqualToString:@"sampleCount"]
+            ? (uint64_t)MAX(limitValue, 1)
+            : MAX((sampleRateHz * (unsigned long long)MAX(limitValue, 1)) / 1000ULL, 1ULL);
         uint32_t limitKey = [limitMode isEqualToString:@"sampleCount"] ? SR_CONF_LIMIT_SAMPLES : SR_CONF_LIMIT_MSEC;
         GVariant *limitVariant = g_variant_new_uint64_ptr((uint64_t)MAX(limitValue, 1));
         configStatus = sr_config_set_ptr(device, NULL, limitKey, limitVariant);
         g_variant_unref_ptr(limitVariant);
+
+        // Some FX2-class drivers expose sample-count limits but reject millisecond limits.
+        if (configStatus != SR_OK && ![limitMode isEqualToString:@"sampleCount"]) {
+            GVariant *fallbackLimitVariant = g_variant_new_uint64_ptr(limitSamples);
+            configStatus = sr_config_set_ptr(device, NULL, SR_CONF_LIMIT_SAMPLES, fallbackLimitVariant);
+            g_variant_unref_ptr(fallbackLimitVariant);
+            limitKey = SR_CONF_LIMIT_SAMPLES;
+        }
+
         if (configStatus != SR_OK) {
             sr_dev_close_ptr(device);
             if (error != NULL) {
-                *error = [NSError errorWithDomain:@"LogicFlowAcquisitionHelper" code:105 userInfo:@{NSLocalizedDescriptionKey: @"Could not configure capture limit on the selected sigrok device"}];
+                *error = [NSError errorWithDomain:@"LogicFlowAcquisitionHelper"
+                                             code:105
+                                         userInfo:[SigrokBridge userInfoForSigrokFailureWithCode:105
+                                                                                   description:@"Could not configure capture limit on the selected sigrok device"
+                                                                                   diagnostics:[NSString stringWithFormat:@"limit mode=%@ resolvedKey=%u requestedValue=%ld computedSamples=%llu status=%d", limitMode, limitKey, (long)limitValue, limitSamples, configStatus]]];
             }
             return NO;
+        }
+
+        if (triggerMatch != 0) {
+            // Keep some context before the trigger. Drivers without this setting simply start at the trigger.
+            GVariant *ratioVariant = g_variant_new_uint64_ptr(LFH_PRE_TRIGGER_PERCENT);
+            sr_config_set_ptr(device, NULL, SR_CONF_CAPTURE_RATIO, ratioVariant);
+            g_variant_unref_ptr(ratioVariant);
         }
 
         if (sr_config_commit_ptr != NULL && sr_config_commit_ptr(device) != SR_OK) {
@@ -540,7 +687,39 @@ static void LFHSigrokDatafeedCallback(const struct sr_dev_inst *sdi, const struc
             return NO;
         }
 
+        struct sr_trigger *trigger = NULL;
+        if (triggerMatch != 0) {
+            sr_trigger_new_fn sr_trigger_new_ptr = (sr_trigger_new_fn)[self sigrokSymbol:"sr_trigger_new"];
+            sr_trigger_free_fn sr_trigger_free_ptr = (sr_trigger_free_fn)[self sigrokSymbol:"sr_trigger_free"];
+            sr_trigger_stage_add_fn sr_trigger_stage_add_ptr = (sr_trigger_stage_add_fn)[self sigrokSymbol:"sr_trigger_stage_add"];
+            sr_trigger_match_add_fn sr_trigger_match_add_ptr = (sr_trigger_match_add_fn)[self sigrokSymbol:"sr_trigger_match_add"];
+            sr_session_trigger_set_fn sr_session_trigger_set_ptr = (sr_session_trigger_set_fn)[self sigrokSymbol:"sr_session_trigger_set"];
+
+            BOOL triggerConfigured = NO;
+            if (sr_trigger_new_ptr != NULL && sr_trigger_free_ptr != NULL && sr_trigger_stage_add_ptr != NULL && sr_trigger_match_add_ptr != NULL && sr_session_trigger_set_ptr != NULL) {
+                trigger = sr_trigger_new_ptr(NULL);
+                struct sr_trigger_stage *stage = trigger != NULL ? sr_trigger_stage_add_ptr(trigger) : NULL;
+                triggerConfigured = stage != NULL
+                    && sr_trigger_match_add_ptr(stage, triggerChannelPointer, triggerMatch, 0) == SR_OK
+                    && sr_session_trigger_set_ptr(session, trigger) == SR_OK;
+                if (!triggerConfigured && trigger != NULL) {
+                    sr_trigger_free_ptr(trigger);
+                    trigger = NULL;
+                }
+            }
+
+            if (!triggerConfigured) {
+                sr_session_destroy_ptr(session);
+                sr_dev_close_ptr(device);
+                if (error != NULL) {
+                    *error = [NSError errorWithDomain:@"LogicFlowAcquisitionHelper" code:111 userInfo:@{NSLocalizedDescriptionKey: @"Could not arm the edge trigger on the selected sigrok device"}];
+                }
+                return NO;
+            }
+        }
+
         LFHSigrokCaptureState *state = [LFHSigrokCaptureState new];
+        state.trigger = trigger;
         state.bridge = self;
         state.captureID = captureID;
         state.session = session;
@@ -552,6 +731,7 @@ static void LFHSigrokDatafeedCallback(const struct sr_dev_inst *sdi, const struc
 
         if (sr_session_datafeed_callback_add_ptr(session, LFHSigrokDatafeedCallback, (__bridge void *)state) != SR_OK) {
             sr_session_destroy_ptr(session);
+            [self freeTriggerOfState:state];
             sr_dev_close_ptr(device);
             if (error != NULL) {
                 *error = [NSError errorWithDomain:@"LogicFlowAcquisitionHelper" code:109 userInfo:@{NSLocalizedDescriptionKey: @"Could not register the sigrok data callback"}];
@@ -651,6 +831,18 @@ static void LFHSigrokDatafeedCallback(const struct sr_dev_inst *sdi, const struc
     }
 }
 
+/// The session only borrows the trigger, so it is freed after the session is gone.
+- (void)freeTriggerOfState:(LFHSigrokCaptureState *)state {
+    if (state.trigger == NULL) {
+        return;
+    }
+    sr_trigger_free_fn sr_trigger_free_ptr = (sr_trigger_free_fn)[self sigrokSymbol:"sr_trigger_free"];
+    if (sr_trigger_free_ptr != NULL) {
+        sr_trigger_free_ptr(state.trigger);
+    }
+    state.trigger = NULL;
+}
+
 - (void)finalizeCaptureState:(LFHSigrokCaptureState *)state result:(int)result {
     sr_session_destroy_fn sr_session_destroy_ptr = (sr_session_destroy_fn)[self sigrokSymbol:"sr_session_destroy"];
     sr_dev_close_fn sr_dev_close_ptr = (sr_dev_close_fn)[self sigrokSymbol:"sr_dev_close"];
@@ -674,6 +866,7 @@ static void LFHSigrokDatafeedCallback(const struct sr_dev_inst *sdi, const struc
             sr_session_destroy_ptr(state.session);
             state.session = NULL;
         }
+        [self freeTriggerOfState:state];
         if (state.device != NULL && sr_dev_close_ptr != NULL) {
             sr_dev_close_ptr(state.device);
             state.device = NULL;

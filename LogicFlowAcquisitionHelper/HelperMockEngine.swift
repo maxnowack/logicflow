@@ -67,12 +67,12 @@ final class HelperMockEngine {
 
     func captureEvents(for summary: CaptureSessionSummary, scenario: MockDeviceScenario = .readyDevice) -> [CaptureEvent] {
         let chunks = Self.generateChunks(configuration: summary.configuration)
-        let totalSampleCount = chunks.reduce(0) { $0 + $1.samples.count }
-        let triggerIndex = max(totalSampleCount / 3, 8)
         var events: [CaptureEvent] = [
-            .header(channelCount: summary.configuration.channelCount, sampleRateHz: summary.configuration.sampleRateMHz * 1_000_000),
-            .triggerObserved(sampleIndex: triggerIndex)
+            .header(channelCount: summary.configuration.channelCount, sampleRateHz: summary.configuration.sampleRateMHz * 1_000_000)
         ]
+        if let triggerIndex = Self.firstTriggerMatch(summary.configuration.trigger, in: chunks.flatMap(\.samples)) {
+            events.append(.triggerObserved(sampleIndex: triggerIndex))
+        }
 
         for (index, chunk) in chunks.enumerated() {
             events.append(.logicChunk(chunk))
@@ -84,6 +84,22 @@ final class HelperMockEngine {
         }
 
         return events
+    }
+
+    /// First sample, after the first tenth of the capture, where an edge trigger fires.
+    static func firstTriggerMatch(_ trigger: TriggerConfiguration, in samples: [UInt16]) -> Int? {
+        guard trigger.kind != .immediate, samples.count > 1 else { return nil }
+        let mask = UInt16(1) << UInt16(min(max(trigger.channel, 0), 15))
+        var index = max(samples.count / 10, 1)
+        while index < samples.count {
+            let previous = samples[index - 1] & mask != 0
+            let current = samples[index] & mask != 0
+            if previous != current, current == (trigger.kind == .rising) {
+                return index
+            }
+            index += 1
+        }
+        return nil
     }
 
     func listAvailableDecoders() -> [DecoderDescriptor] {
@@ -120,7 +136,8 @@ final class HelperMockEngine {
             sampleRateHz: 8_000_000,
             channelCount: 8,
             channelLabels: DeviceProfile.weActLogicAnalyzerV1.preferredChannelLabels,
-            triggerSampleIndex: 2048,
+            triggerSampleIndex: Self.firstTriggerMatch(TriggerConfiguration(kind: .rising, channel: 3), in: samples),
+            trigger: TriggerConfiguration(kind: .rising, channel: 3),
             samples: samples,
             cursorSamples: [2048, 4096],
             selectedRangeLowerBound: nil,

@@ -1,9 +1,12 @@
 import Foundation
+import OSLog
 
 final class HelperService: NSObject, AcquisitionXPCProtocol {
+    private let logger = Logger(subsystem: "de.unsou.LogicFlow", category: "HelperService")
     private let bridge = SigrokBridge()
     private let engine = HelperMockEngine()
     private var scannedBridgeDevices: [String: DeviceSummary] = [:]
+    private var scannedBridgeDiagnostics: [String: String] = [:]
     private var connectedRealDeviceID: String?
     private var realCapturePlans: [UUID: RealHardwareCapturePlan] = [:]
     private var captureStreams: [UUID: HelperCaptureStreamState] = [:]
@@ -14,6 +17,7 @@ final class HelperService: NSObject, AcquisitionXPCProtocol {
 
     func scanDevices(reply: @escaping (Data?, NSError?) -> Void) {
         let bridgeDevices = bridge.scanDevices()
+        logger.notice("Scanned \(bridgeDevices.count) bridge device(s)")
         let devices = bridgeDevices.compactMap { dictionary -> DeviceSummary? in
             guard
                 let id = dictionary["id"] as? String,
@@ -25,6 +29,9 @@ final class HelperService: NSObject, AcquisitionXPCProtocol {
             let channelCount = max((dictionary["channelCount"] as? NSNumber)?.intValue ?? 8, 1)
             let requiresRuntimeFirmware = (dictionary["requiresRuntimeFirmware"] as? NSNumber)?.boolValue ?? false
             let supportedRates = channelCount > 8 ? [1, 2, 4, 8, 12] : DeviceProfile.weActLogicAnalyzerV1.supportedSampleRatesMHz
+            let driverName = dictionary["driverName"] as? String ?? "unknown"
+            let connectionID = dictionary["connectionID"] as? String ?? "<unknown>"
+            scannedBridgeDiagnostics[id] = "driver=\(driverName), connection=\(connectionID), channels=\(channelCount), firmwareRequired=\(requiresRuntimeFirmware)"
 
             return DeviceSummary(
                 id: id,
@@ -40,12 +47,27 @@ final class HelperService: NSObject, AcquisitionXPCProtocol {
         scannedBridgeDevices = Dictionary(uniqueKeysWithValues: devices.map { ($0.id, $0) })
 
         let result = devices.isEmpty ? (BuildFlags.demoModeEnabled ? engine.scanDevices() : []) : devices
+        logger.notice("Returning \(result.count) device(s) to app")
         reply(try? XPCPayloadCodec.encode(result), nil)
     }
 
     func connect(deviceID: String, reply: @escaping (Data?, NSError?) -> Void) {
         if let device = scannedBridgeDevices[deviceID] {
+            if connectedRealDeviceID == deviceID {
+                logger.notice("Reusing existing real device connection for \(deviceID, privacy: .public)")
+                reply(try? XPCPayloadCodec.encode(device), nil)
+                return
+            }
+
+            do {
+                try validateRealDeviceConnection(deviceID: deviceID)
+            } catch {
+                logger.error("Real device connect failed for \(deviceID, privacy: .public): \(String(describing: error), privacy: .public)")
+                reply(nil, error as NSError)
+                return
+            }
             connectedRealDeviceID = deviceID
+            logger.notice("Connected real device \(deviceID, privacy: .public)")
             reply(try? XPCPayloadCodec.encode(device), nil)
             return
         }
@@ -83,6 +105,7 @@ final class HelperService: NSObject, AcquisitionXPCProtocol {
             let config = try XPCPayloadCodec.decode(CaptureConfiguration.self, from: configData)
             if let deviceID = connectedRealDeviceID, let device = scannedBridgeDevices[deviceID] {
                 try validateRealCapture(config: config, for: device)
+                logger.notice("Starting real capture for \(deviceID, privacy: .public) at \(config.sampleRateMHz) MHz")
                 let summary = CaptureSessionSummary(
                     id: UUID(),
                     deviceName: device.displayName,
@@ -95,7 +118,9 @@ final class HelperService: NSObject, AcquisitionXPCProtocol {
                     sampleRateHz: UInt64(config.sampleRateMHz * 1_000_000),
                     channelCount: config.channelCount,
                     limitMode: config.captureLimit.mode.rawValue,
-                    limitValue: config.captureLimit.value
+                    limitValue: config.captureLimit.value,
+                    triggerKind: config.trigger.kind.rawValue,
+                    triggerChannel: config.trigger.channel
                 )
 
                 realCapturePlans[summary.id] = RealHardwareCapturePlan(device: device, configuration: config)
@@ -115,6 +140,7 @@ final class HelperService: NSObject, AcquisitionXPCProtocol {
             )
             reply(try XPCPayloadCodec.encode(summary), nil)
         } catch {
+            logger.error("startCapture failed: \(String(describing: error), privacy: .public)")
             reply(nil, error as NSError)
         }
     }
@@ -226,13 +252,33 @@ final class HelperService: NSObject, AcquisitionXPCProtocol {
     }
 
     func getBridgeStatus(reply: @escaping (Data?, NSError?) -> Void) {
+        let backendDescription: String
+        if bridge.sigrokAvailable {
+            let scannedCount = scannedBridgeDevices.count
+            if scannedCount > 0 {
+                let summaries = scannedBridgeDiagnostics
+                    .sorted { $0.key < $1.key }
+                    .map { "\($0.key): \($0.value)" }
+                    .joined(separator: " | ")
+                backendDescription = "\(bridge.backendDescription); scanned=\(scannedCount); \(summaries)"
+            } else {
+                backendDescription = "\(bridge.backendDescription); scanned=0"
+            }
+        } else {
+            backendDescription = bridge.backendDescription
+        }
+
         let status = HelperBridgeStatus(
             helperVersion: 1,
             sigrokAvailable: bridge.sigrokAvailable,
             sigrokdecodeAvailable: bridge.sigrokdecodeAvailable,
-            backendDescription: bridge.backendDescription
+            backendDescription: backendDescription
         )
         reply(try? XPCPayloadCodec.encode(status), nil)
+    }
+
+    private func validateRealDeviceConnection(deviceID: String) throws {
+        try bridge.validateDevice(withID: deviceID)
     }
 
     private func validateRealCapture(config: CaptureConfiguration, for device: DeviceSummary) throws {

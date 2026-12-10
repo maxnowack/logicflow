@@ -1,14 +1,22 @@
 import Foundation
+import OSLog
 
 @MainActor
 final class XPCAcquisitionService: AcquisitionServing {
     let protocolVersion = 1
 
+    private let logger = Logger(subsystem: "de.unsou.LogicFlow", category: "XPCAcquisitionService")
     private let connection: NSXPCConnection
 
     init(serviceName: String = AcquisitionXPC.serviceName) {
         connection = NSXPCConnection(serviceName: serviceName)
         connection.remoteObjectInterface = NSXPCInterface(with: AcquisitionXPCProtocol.self)
+        connection.interruptionHandler = { [logger] in
+            logger.error("XPC connection interrupted")
+        }
+        connection.invalidationHandler = { [logger] in
+            logger.error("XPC connection invalidated")
+        }
         connection.resume()
     }
 
@@ -171,7 +179,9 @@ final class XPCAcquisitionService: AcquisitionServing {
     }
 
     private var remoteProxy: AcquisitionXPCProtocol? {
-        connection.remoteObjectProxyWithErrorHandler { _ in } as? AcquisitionXPCProtocol
+        connection.remoteObjectProxyWithErrorHandler { [logger] error in
+            logger.error("Remote proxy error: \(error.localizedDescription, privacy: .public)")
+        } as? AcquisitionXPCProtocol
     }
 
     private func request<T: Decodable>(
@@ -184,11 +194,13 @@ final class XPCAcquisitionService: AcquisitionServing {
         return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<T, Error>) in
             body(proxy) { data, error in
                 if let error {
+                    self.logger.error("XPC request failed: \(error.localizedDescription, privacy: .public)")
                     continuation.resume(throwing: error)
                     return
                 }
 
                 guard let data else {
+                    self.logger.error("XPC request returned no data")
                     continuation.resume(throwing: self.unavailableError())
                     return
                 }
@@ -196,6 +208,7 @@ final class XPCAcquisitionService: AcquisitionServing {
                 do {
                     continuation.resume(returning: try XPCPayloadCodec.decode(T.self, from: data))
                 } catch {
+                    self.logger.error("XPC decode failed: \(String(describing: error), privacy: .public)")
                     continuation.resume(throwing: error)
                 }
             }

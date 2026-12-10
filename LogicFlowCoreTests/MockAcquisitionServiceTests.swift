@@ -34,15 +34,19 @@ final class MockAcquisitionServiceTests: XCTestCase {
 
     func testCaptureStreamProducesSamplesAndTrigger() async throws {
         let service = MockAcquisitionService(initialScenario: .readyDevice)
-        let summary = try await service.startCapture(config: .default)
+        var config = CaptureConfiguration.default
+        config.trigger = TriggerConfiguration(kind: .rising, channel: 0)
+        let summary = try await service.startCapture(config: config)
         let stream = try await service.subscribeToCaptureStream(sessionID: summary.id)
         var sampleCount = 0
         var triggerIndex: Int?
+        var samples: [UInt16] = []
 
         for try await event in stream {
             switch event {
             case .logicChunk(let chunk):
                 sampleCount += chunk.samples.count
+                samples.append(contentsOf: chunk.samples)
             case .triggerObserved(let sample):
                 triggerIndex = sample
             default:
@@ -51,7 +55,25 @@ final class MockAcquisitionServiceTests: XCTestCase {
         }
 
         XCTAssertGreaterThan(sampleCount, 0)
-        XCTAssertNotNil(triggerIndex)
+        let index = try XCTUnwrap(triggerIndex)
+        // The reported trigger sits on a real rising edge of the trigger channel.
+        XCTAssertEqual(samples[index - 1] & 1, 0)
+        XCTAssertEqual(samples[index] & 1, 1)
+    }
+
+    func testImmediateCaptureReportsNoTrigger() async throws {
+        let service = MockAcquisitionService(initialScenario: .readyDevice)
+        let summary = try await service.startCapture(config: .default)
+        let stream = try await service.subscribeToCaptureStream(sessionID: summary.id)
+        var sawTrigger = false
+
+        for try await event in stream {
+            if case .triggerObserved = event {
+                sawTrigger = true
+            }
+        }
+
+        XCTAssertFalse(sawTrigger)
     }
 
     func testDisconnectDuringCapturePreservesPartialStreamAndThrows() async throws {

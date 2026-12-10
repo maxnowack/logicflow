@@ -70,6 +70,74 @@ struct CaptureLimit: Codable, Equatable, Sendable {
     static let short = CaptureLimit(mode: .durationMilliseconds, value: 10)
 }
 
+extension CaptureConfiguration {
+    /// Upper bound for one capture. Samples are held in memory as `UInt16`,
+    /// so this keeps a single capture at roughly 200 MB.
+    static let maximumSampleCount = 100_000_000
+    static let minimumDurationMilliseconds = 1
+
+    nonisolated var sampleRateHz: Int { sampleRateMHz * 1_000_000 }
+
+    /// Longest capture the current sample rate allows within `maximumSampleCount`.
+    nonisolated var maximumDurationMilliseconds: Int {
+        max(Self.maximumSampleCount / max(sampleRateMHz * 1_000, 1), Self.minimumDurationMilliseconds)
+    }
+
+    nonisolated var expectedSampleCount: Int {
+        switch captureLimit.mode {
+        case .durationMilliseconds:
+            return sampleRateMHz * 1_000 * max(captureLimit.value, 0)
+        case .sampleCount:
+            return max(captureLimit.value, 0)
+        }
+    }
+
+    nonisolated var expectedByteCount: Int { expectedSampleCount * MemoryLayout<UInt16>.size }
+
+    /// The same configuration with the capture length forced into the range the device and memory allow.
+    nonisolated var clampedForCapture: CaptureConfiguration {
+        var copy = self
+        switch copy.captureLimit.mode {
+        case .durationMilliseconds:
+            copy.captureLimit.value = min(max(copy.captureLimit.value, Self.minimumDurationMilliseconds), maximumDurationMilliseconds)
+        case .sampleCount:
+            copy.captureLimit.value = min(max(copy.captureLimit.value, 1_024), Self.maximumSampleCount)
+        }
+        copy.trigger.channel = min(max(copy.trigger.channel, 0), max(copy.channelCount - 1, 0))
+        return copy
+    }
+}
+
+extension TriggerKind {
+    var title: String {
+        switch self {
+        case .immediate: return "Immediately"
+        case .rising: return "Rising edge"
+        case .falling: return "Falling edge"
+        }
+    }
+}
+
+extension TriggerConfiguration {
+    nonisolated var isEdgeTrigger: Bool { kind != .immediate }
+
+    /// Index of the first sample at which this trigger fires, or `nil` if it never does.
+    nonisolated func firstMatch(in samples: [UInt16], startingAt start: Int = 1) -> Int? {
+        guard isEdgeTrigger, samples.count > 1 else { return nil }
+        let mask = UInt16(1) << UInt16(min(max(channel, 0), 15))
+        var index = max(start, 1)
+        while index < samples.count {
+            let previous = samples[index - 1] & mask != 0
+            let current = samples[index] & mask != 0
+            if previous != current, current == (kind == .rising) {
+                return index
+            }
+            index += 1
+        }
+        return nil
+    }
+}
+
 enum TriggerKind: String, Codable, CaseIterable, Sendable {
     case immediate
     case rising
@@ -128,6 +196,8 @@ struct CaptureSession: Identifiable, Codable, Equatable, Sendable {
     var channelCount: Int
     var channelLabels: [String]
     var triggerSampleIndex: Int?
+    /// Trigger the capture was armed with. `nil` for sessions saved before triggers existed.
+    var trigger: TriggerConfiguration?
     var samples: [UInt16]
     var cursorSamples: [Int]
     var selectedRangeLowerBound: Int?
@@ -161,6 +231,7 @@ struct CaptureSession: Identifiable, Codable, Equatable, Sendable {
             channelCount: 8,
             channelLabels: DeviceProfile.weActLogicAnalyzerV1.preferredChannelLabels,
             triggerSampleIndex: nil,
+            trigger: nil,
             samples: [],
             cursorSamples: [],
             selectedRangeLowerBound: nil,
@@ -169,6 +240,24 @@ struct CaptureSession: Identifiable, Codable, Equatable, Sendable {
             activeDecoders: []
         )
     }
+
+    /// A trigger marker is only meaningful when the capture was armed with an edge trigger.
+    /// Older sessions without a stored trigger keep showing what they recorded.
+    nonisolated var displayedTriggerSampleIndex: Int? {
+        if let trigger, !trigger.isEdgeTrigger {
+            return nil
+        }
+        return triggerSampleIndex
+    }
+
+    /// Ordered list of decoder lanes shown beneath the logic channels.
+    nonisolated var decoderLaneTitles: [String] {
+        var titles: [String] = []
+        for annotation in annotations where !titles.contains(annotation.laneTitle) {
+            titles.append(annotation.laneTitle)
+        }
+        return titles
+    }
 }
 
 enum ExportFormat: String, Codable, CaseIterable, Identifiable, Sendable {
@@ -176,6 +265,13 @@ enum ExportFormat: String, Codable, CaseIterable, Identifiable, Sendable {
     case csv
 
     var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .raw: return "Raw binary (.bin)"
+        case .csv: return "CSV (.csv)"
+        }
+    }
 
     var pathExtension: String {
         switch self {
@@ -218,6 +314,16 @@ enum DecoderChannelRole: String, Codable, CaseIterable, Identifiable, Sendable {
         rawValue.uppercased()
     }
 
+    /// Channel a decoder uses when no channel name matches the role.
+    nonisolated var fallbackChannel: Int {
+        switch self {
+        case .scl, .clk, .rx: return 0
+        case .sda, .mosi, .tx: return 1
+        case .miso: return 2
+        case .cs: return 3
+        }
+    }
+
     var channelHints: [String] {
         switch self {
         case .scl: return ["scl", "clk", "clock"]
@@ -247,6 +353,26 @@ struct DecoderAnnotation: Identifiable, Codable, Equatable, Sendable {
     let laneTitle: String
 }
 
+/// What the primary button of an error alert actually does.
+enum ErrorRecoveryAction: String, Codable, Sendable {
+    /// Scan for the analyzer again and prepare it.
+    case reconnect
+    /// Open the decoder setup so the user can pick channels.
+    case reviewDecoderChannels
+    /// Move focus to the capture settings.
+    case adjustCaptureSettings
+    /// Nothing to do beyond closing the alert.
+    case dismiss
+
+    /// Usage errors leave the analyzer untouched, so capture stays available.
+    nonisolated var affectsAnalyzer: Bool {
+        switch self {
+        case .reconnect: return true
+        case .reviewDecoderChannels, .adjustCaptureSettings, .dismiss: return false
+        }
+    }
+}
+
 struct UserPresentableError: Error, Identifiable, Codable, Equatable, Sendable {
     let id: UUID
     let title: String
@@ -254,6 +380,8 @@ struct UserPresentableError: Error, Identifiable, Codable, Equatable, Sendable {
     let primaryAction: String
     let secondaryAction: String?
     let diagnostics: String
+    /// Explicit recovery. Errors from the helper omit it; see `resolvedRecoveryAction`.
+    let recoveryAction: ErrorRecoveryAction?
 
     init(
         id: UUID = UUID(),
@@ -261,7 +389,8 @@ struct UserPresentableError: Error, Identifiable, Codable, Equatable, Sendable {
         body: String,
         primaryAction: String,
         secondaryAction: String? = nil,
-        diagnostics: String
+        diagnostics: String,
+        recoveryAction: ErrorRecoveryAction? = nil
     ) {
         self.id = id
         self.title = title
@@ -269,6 +398,12 @@ struct UserPresentableError: Error, Identifiable, Codable, Equatable, Sendable {
         self.primaryAction = primaryAction
         self.secondaryAction = secondaryAction
         self.diagnostics = diagnostics
+        self.recoveryAction = recoveryAction
+    }
+
+    /// Helper errors carry only a button title. Anything they report concerns the analyzer.
+    nonisolated var resolvedRecoveryAction: ErrorRecoveryAction {
+        recoveryAction ?? .reconnect
     }
 }
 
@@ -470,36 +605,36 @@ extension LogicFlowAppState {
     var presentation: AppStatusPresentation {
         switch self {
         case .launching:
-            return AppStatusPresentation(title: "Launching LogicFlow", body: "Preparing the analyzer workspace and helper connection.", primaryActionTitle: nil)
+            return AppStatusPresentation(title: "Starting", body: "Looking for your analyzer.", primaryActionTitle: nil)
         case .idleNoDevice:
             if BuildFlags.demoModeEnabled {
-                return AppStatusPresentation(title: "Connect your analyzer to begin", body: "Plug in a supported FX2 logic analyzer or open the built-in demo capture.", primaryActionTitle: "Open Demo")
+                return AppStatusPresentation(title: "No analyzer connected", body: "Plug in your analyzer, or open the demo capture to look around.", primaryActionTitle: "Open Demo")
             }
-            return AppStatusPresentation(title: "Connect your analyzer to begin", body: "Plug in a supported FX2 logic analyzer to start capturing.", primaryActionTitle: "Reconnect")
+            return AppStatusPresentation(title: "No analyzer connected", body: "Plug in your analyzer over USB. LogicFlow picks it up automatically.", primaryActionTitle: "Reconnect")
         case .detectingDevice:
-            return AppStatusPresentation(title: "Looking for analyzer", body: "Scanning for a supported FX2LAFW-compatible device.", primaryActionTitle: nil)
+            return AppStatusPresentation(title: "Looking for analyzer", body: "Checking the USB ports.", primaryActionTitle: nil)
         case .deviceFoundCheckingMode:
-            return AppStatusPresentation(title: "Analyzer found", body: "Checking whether runtime firmware is already active.", primaryActionTitle: nil)
+            return AppStatusPresentation(title: "Analyzer found", body: "Checking whether it is ready to capture.", primaryActionTitle: nil)
         case .uploadingFirmware:
-            return AppStatusPresentation(title: "Preparing analyzer", body: "Uploading runtime firmware so the analyzer can reconnect in capture mode.", primaryActionTitle: nil)
+            return AppStatusPresentation(title: "Preparing analyzer", body: "Loading the capture firmware. This takes a few seconds.", primaryActionTitle: nil)
         case .waitingForReenumeration:
-            return AppStatusPresentation(title: "Waiting for analyzer", body: "The analyzer is restarting. Reconnection should complete within a few seconds.", primaryActionTitle: nil)
+            return AppStatusPresentation(title: "Analyzer restarting", body: "Takes up to 3 seconds. Keep it plugged in.", primaryActionTitle: nil)
         case .ready:
-            return AppStatusPresentation(title: "Ready to capture", body: "Choose a sample rate and capture length, then start capture.", primaryActionTitle: "Start Capture")
+            return AppStatusPresentation(title: "Ready to capture", body: "Press Capture or ⌘K.", primaryActionTitle: "Capture")
         case .armingCapture:
-            return AppStatusPresentation(title: "Arming capture", body: "Sending capture configuration to the acquisition helper.", primaryActionTitle: nil)
+            return AppStatusPresentation(title: "Starting capture", body: "Sending settings to the analyzer.", primaryActionTitle: nil)
         case .capturing:
-            return AppStatusPresentation(title: "Capturing", body: "Streaming logic samples into the current session.", primaryActionTitle: "Stop")
+            return AppStatusPresentation(title: "Capturing", body: "Recording samples.", primaryActionTitle: "Stop")
         case .stoppingCapture:
-            return AppStatusPresentation(title: "Stopping capture", body: "Finishing the current stream and preserving already received samples.", primaryActionTitle: nil)
+            return AppStatusPresentation(title: "Stopping", body: "Keeping everything recorded so far.", primaryActionTitle: nil)
         case .processingCapture:
-            return AppStatusPresentation(title: "Processing capture", body: "Finalizing the timeline and annotations.", primaryActionTitle: nil)
+            return AppStatusPresentation(title: "Finishing capture", body: "Preparing the waveform.", primaryActionTitle: nil)
         case .captureComplete:
-            return AppStatusPresentation(title: "Capture complete", body: "Inspect the waveform, place cursors, or export the session.", primaryActionTitle: "Export")
+            return AppStatusPresentation(title: "Capture complete", body: "Ready for the next capture.", primaryActionTitle: "Capture")
         case .errorRecoverable:
-            return AppStatusPresentation(title: "Action needed", body: "The analyzer flow can continue after a retry or fallback action.", primaryActionTitle: "Retry")
+            return AppStatusPresentation(title: "Analyzer needs attention", body: "Check the USB cable, then press Reconnect (⌘R).", primaryActionTitle: "Reconnect")
         case .errorFatal:
-            return AppStatusPresentation(title: "LogicFlow cannot continue", body: "The helper reported an unrecoverable error. Review diagnostics and reconnect.", primaryActionTitle: "Reconnect")
+            return AppStatusPresentation(title: "Capture service stopped", body: "Quit and reopen LogicFlow. Help ▸ Copy Diagnostics collects details for a bug report.", primaryActionTitle: "Reconnect")
         }
     }
 }
