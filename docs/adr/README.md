@@ -56,3 +56,4 @@ able to tell what was decided without opening the file.
 - [0007 – LogicFlow is GPL-3.0-or-later and distributed outside the Mac App Store](0007-logicflow-is-gpl-and-distributed-outside-the-app-store.md)
 - [0008 – Protocol decoding runs libsigrokdecode with a bundled Python in the helper](0008-protocol-decoding-runs-libsigrokdecode-with-a-bundled-python-in-the-helper.md)
 - [0009 – Decoding while capturing streams samples to an open helper session](0009-decoding-while-capturing-streams-samples-to-an-open-helper-session.md)
+- [0010 – Finder previews read session files in Quick Look extensions of their own](0010-finder-previews-read-session-files-in-quick-look-extensions.md)

@@ -56,6 +56,20 @@ Not checked in the app: the image itself — the automation may not touch
 the pasteboard and cannot see the save panel. Deviation: the "chosen
 cursor" is C1; the "cursor-bounded section" is the selection.
 
+Phase 6 done 2026-12-10: Quick Look preview and thumbnail extensions with
+a shared reader (`LogicFlowPreview/`, ADR 0010), the exported session type
+with LogicFlow as its viewer (double-click opens), and the App Intents
+Capture, Decode Capture, Export Capture and Open Session with two
+Spotlight phrases. Checked: both extensions register with pluginkit; the
+Quick Look server renders our thumbnail of a session file; the preview
+renderer's output was inspected as an image; the intents are in the
+built metadata; capture + CSV export through the automation methods pass
+on the mock (`AutomationTests`). Not checked: the space-bar preview inside
+Finder (qlmanage's preview path crashes in ExtensionFoundation before the
+extension runs) and a shortcut run in the Shortcuts app —
+`e2e/mac-integration.md` steps 2 and 4–7. Deviation: files over 64 MB are
+not previewed.
+
 ## Problem
 
 LogicFlow 1.0.0 captures and decodes, but the user still does the

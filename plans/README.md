@@ -11,7 +11,7 @@ change; the authoritative status description always lives in the plan's own
 | Plan | Topic | State |
 | --- | --- | --- |
 | [FX2_NATIVE_FRONTEND.md](FX2_NATIVE_FRONTEND.md) | The product blueprint: a native macOS frontend for FX2 analyzers | Largely implemented; hardware validation open |
-| [FEATURE_ROADMAP_1_X.md](FEATURE_ROADMAP_1_X.md) | Transactions, search, device names, detection, stacking, live triggers, compare, Mac integration, updates | In progress: phase 5 |
+| [FEATURE_ROADMAP_1_X.md](FEATURE_ROADMAP_1_X.md) | Transactions, search, device names, detection, stacking, live triggers, compare, Mac integration, updates | In progress: phase 7 |
 
 ## Implemented (`plans/done/`)
 

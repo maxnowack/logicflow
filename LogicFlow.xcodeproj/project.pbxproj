@@ -6,6 +6,26 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		B200001E2F7D0001000D9987 /* LogicFlowQuickLook.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B20000112F7D0001000D9987 /* LogicFlowQuickLook.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		B200003E2F7D0001000D9987 /* LogicFlowThumbnail.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B20000312F7D0001000D9987 /* LogicFlowThumbnail.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		B20000032F7D0001000D9987 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				B200001E2F7D0001000D9987 /* LogicFlowQuickLook.appex in Embed Foundation Extensions */,
+				B200003E2F7D0001000D9987 /* LogicFlowThumbnail.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXContainerItemProxy section */
 		A10000092F7D0001000D9987 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -14,11 +34,27 @@
 			remoteGlobalIDString = A10000052F7D0001000D9987;
 			remoteInfo = LogicFlowAcquisitionHelper;
 		};
+		B200001C2F7D0001000D9987 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 008062602F7CE690000D9987 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B20000142F7D0001000D9987;
+			remoteInfo = LogicFlowQuickLook;
+		};
+		B200003C2F7D0001000D9987 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 008062602F7CE690000D9987 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B20000342F7D0001000D9987;
+			remoteInfo = LogicFlowThumbnail;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
 		008062682F7CE690000D9987 /* LogicFlow.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LogicFlow.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000002F7D0001000D9987 /* LogicFlowAcquisitionHelper.xpc */ = {isa = PBXFileReference; explicitFileType = "wrapper.xpc-service"; includeInIndex = 0; path = LogicFlowAcquisitionHelper.xpc; sourceTree = BUILT_PRODUCTS_DIR; };
+		B20000112F7D0001000D9987 /* LogicFlowQuickLook.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = LogicFlowQuickLook.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		B20000312F7D0001000D9987 /* LogicFlowThumbnail.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = LogicFlowThumbnail.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -29,11 +65,35 @@
 			);
 			target = A10000052F7D0001000D9987 /* LogicFlowAcquisitionHelper */;
 		};
+		B20000132F7D0001000D9987 /* Exceptions for "LogicFlowQuickLook" folder in "LogicFlowQuickLook" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				"LogicFlowQuickLook-Info.plist",
+			);
+			target = B20000142F7D0001000D9987 /* LogicFlowQuickLook */;
+		};
+		B20000332F7D0001000D9987 /* Exceptions for "LogicFlowThumbnail" folder in "LogicFlowThumbnail" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				"LogicFlowThumbnail-Info.plist",
+			);
+			target = B20000342F7D0001000D9987 /* LogicFlowThumbnail */;
+		};
+		B20000022F7D0001000D9987 /* Exceptions for "LogicFlow" folder in "LogicFlow" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				"LogicFlow-Info.plist",
+			);
+			target = 008062672F7CE690000D9987 /* LogicFlow */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		0080626A2F7CE690000D9987 /* LogicFlow */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				B20000022F7D0001000D9987 /* Exceptions for "LogicFlow" folder in "LogicFlow" target */,
+			);
 			path = LogicFlow;
 			sourceTree = "<group>";
 		};
@@ -43,6 +103,27 @@
 				A10000132F7D0001000D9987 /* Exceptions for "LogicFlowAcquisitionHelper" folder in "LogicFlowAcquisitionHelper" target */,
 			);
 			path = LogicFlowAcquisitionHelper;
+			sourceTree = "<group>";
+		};
+		B20000122F7D0001000D9987 /* LogicFlowQuickLook */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				B20000132F7D0001000D9987 /* Exceptions for "LogicFlowQuickLook" folder in "LogicFlowQuickLook" target */,
+			);
+			path = LogicFlowQuickLook;
+			sourceTree = "<group>";
+		};
+		B20000322F7D0001000D9987 /* LogicFlowThumbnail */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				B20000332F7D0001000D9987 /* Exceptions for "LogicFlowThumbnail" folder in "LogicFlowThumbnail" target */,
+			);
+			path = LogicFlowThumbnail;
+			sourceTree = "<group>";
+		};
+		B20000012F7D0001000D9987 /* LogicFlowPreview */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = LogicFlowPreview;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -62,6 +143,20 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B20000162F7D0001000D9987 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B20000362F7D0001000D9987 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -70,6 +165,9 @@
 			children = (
 				0080626A2F7CE690000D9987 /* LogicFlow */,
 				A100000A2F7D0001000D9987 /* LogicFlowAcquisitionHelper */,
+				B20000122F7D0001000D9987 /* LogicFlowQuickLook */,
+				B20000322F7D0001000D9987 /* LogicFlowThumbnail */,
+				B20000012F7D0001000D9987 /* LogicFlowPreview */,
 				008062692F7CE690000D9987 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -79,6 +177,8 @@
 			children = (
 				008062682F7CE690000D9987 /* LogicFlow.app */,
 				A10000002F7D0001000D9987 /* LogicFlowAcquisitionHelper.xpc */,
+				B20000112F7D0001000D9987 /* LogicFlowQuickLook.appex */,
+				B20000312F7D0001000D9987 /* LogicFlowThumbnail.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -94,10 +194,13 @@
 				008062652F7CE690000D9987 /* Frameworks */,
 				008062662F7CE690000D9987 /* Resources */,
 				A10000102F7D0001000D9987 /* Embed Acquisition Helper */,
+				B20000032F7D0001000D9987 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				B200001D2F7D0001000D9987 /* PBXTargetDependency */,
+				B200003D2F7D0001000D9987 /* PBXTargetDependency */,
 				A100000B2F7D0001000D9987 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
@@ -132,6 +235,52 @@
 			productReference = A10000002F7D0001000D9987 /* LogicFlowAcquisitionHelper.xpc */;
 			productType = "com.apple.product-type.xpc-service";
 		};
+		B20000142F7D0001000D9987 /* LogicFlowQuickLook */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B20000182F7D0001000D9987 /* Build configuration list for PBXNativeTarget "LogicFlowQuickLook" */;
+			buildPhases = (
+				B20000152F7D0001000D9987 /* Sources */,
+				B20000162F7D0001000D9987 /* Frameworks */,
+				B20000172F7D0001000D9987 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				B20000122F7D0001000D9987 /* LogicFlowQuickLook */,
+				B20000012F7D0001000D9987 /* LogicFlowPreview */,
+			);
+			name = LogicFlowQuickLook;
+			packageProductDependencies = (
+			);
+			productName = LogicFlowQuickLook;
+			productReference = B20000112F7D0001000D9987 /* LogicFlowQuickLook.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		B20000342F7D0001000D9987 /* LogicFlowThumbnail */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B20000382F7D0001000D9987 /* Build configuration list for PBXNativeTarget "LogicFlowThumbnail" */;
+			buildPhases = (
+				B20000352F7D0001000D9987 /* Sources */,
+				B20000362F7D0001000D9987 /* Frameworks */,
+				B20000372F7D0001000D9987 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				B20000322F7D0001000D9987 /* LogicFlowThumbnail */,
+				B20000012F7D0001000D9987 /* LogicFlowPreview */,
+			);
+			name = LogicFlowThumbnail;
+			packageProductDependencies = (
+			);
+			productName = LogicFlowThumbnail;
+			productReference = B20000312F7D0001000D9987 /* LogicFlowThumbnail.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -146,6 +295,12 @@
 						CreatedOnToolsVersion = 26.4;
 					};
 					A10000052F7D0001000D9987 = {
+						CreatedOnToolsVersion = 26.4;
+					};
+					B20000142F7D0001000D9987 = {
+						CreatedOnToolsVersion = 26.4;
+					};
+					B20000342F7D0001000D9987 = {
 						CreatedOnToolsVersion = 26.4;
 					};
 				};
@@ -165,6 +320,8 @@
 			projectRoot = "";
 			targets = (
 				008062672F7CE690000D9987 /* LogicFlow */,
+				B20000142F7D0001000D9987 /* LogicFlowQuickLook */,
+				B20000342F7D0001000D9987 /* LogicFlowThumbnail */,
 				A10000052F7D0001000D9987 /* LogicFlowAcquisitionHelper */,
 			);
 		};
@@ -179,6 +336,20 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		A10000062F7D0001000D9987 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B20000172F7D0001000D9987 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B20000372F7D0001000D9987 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -227,6 +398,20 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B20000152F7D0001000D9987 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B20000352F7D0001000D9987 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -234,6 +419,16 @@
 			isa = PBXTargetDependency;
 			target = A10000052F7D0001000D9987 /* LogicFlowAcquisitionHelper */;
 			targetProxy = A10000092F7D0001000D9987 /* PBXContainerItemProxy */;
+		};
+		B200001D2F7D0001000D9987 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = B20000142F7D0001000D9987 /* LogicFlowQuickLook */;
+			targetProxy = B200001C2F7D0001000D9987 /* PBXContainerItemProxy */;
+		};
+		B200003D2F7D0001000D9987 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = B20000342F7D0001000D9987 /* LogicFlowThumbnail */;
+			targetProxy = B200003C2F7D0001000D9987 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -444,6 +639,7 @@
 				);
 				MARKETING_VERSION = 1.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = de.unsou.LogicFlow;
+				INFOPLIST_FILE = "LogicFlow/LogicFlow-Info.plist";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -477,6 +673,7 @@
 				);
 				MARKETING_VERSION = 1.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = de.unsou.LogicFlow;
+				INFOPLIST_FILE = "LogicFlow/LogicFlow-Info.plist";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -510,6 +707,7 @@
 				);
 				MARKETING_VERSION = 1.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = de.unsou.LogicFlow;
+				INFOPLIST_FILE = "LogicFlow/LogicFlow-Info.plist";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -612,6 +810,186 @@
 			};
 			name = DemoDebug;
 		};
+		B20000192F7D0001000D9987 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 95ZC649QPM;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_USER_SELECTED_FILES = readonly;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "LogicFlowQuickLook/LogicFlowQuickLook-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "LogicFlow Quick Look";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 26.4;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = de.unsou.LogicFlow.QuickLook;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		B200001A2F7D0001000D9987 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 95ZC649QPM;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_USER_SELECTED_FILES = readonly;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "LogicFlowQuickLook/LogicFlowQuickLook-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "LogicFlow Quick Look";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 26.4;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = de.unsou.LogicFlow.QuickLook;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		B200001B2F7D0001000D9987 /* DemoDebug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 95ZC649QPM;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_USER_SELECTED_FILES = readonly;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "LogicFlowQuickLook/LogicFlowQuickLook-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "LogicFlow Quick Look";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 26.4;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = de.unsou.LogicFlow.QuickLook;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = DemoDebug;
+		};
+		B20000392F7D0001000D9987 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 95ZC649QPM;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_USER_SELECTED_FILES = readonly;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "LogicFlowThumbnail/LogicFlowThumbnail-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "LogicFlow Thumbnails";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 26.4;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = de.unsou.LogicFlow.Thumbnail;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		B200003A2F7D0001000D9987 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 95ZC649QPM;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_USER_SELECTED_FILES = readonly;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "LogicFlowThumbnail/LogicFlowThumbnail-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "LogicFlow Thumbnails";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 26.4;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = de.unsou.LogicFlow.Thumbnail;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		B200003B2F7D0001000D9987 /* DemoDebug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 95ZC649QPM;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_USER_SELECTED_FILES = readonly;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "LogicFlowThumbnail/LogicFlowThumbnail-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "LogicFlow Thumbnails";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 26.4;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = de.unsou.LogicFlow.Thumbnail;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = DemoDebug;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -641,6 +1019,26 @@
 				A100000D2F7D0001000D9987 /* Debug */,
 				A10000112F7D0001000D9987 /* DemoDebug */,
 				A100000E2F7D0001000D9987 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B20000182F7D0001000D9987 /* Build configuration list for PBXNativeTarget "LogicFlowQuickLook" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B20000192F7D0001000D9987 /* Debug */,
+				B200001B2F7D0001000D9987 /* DemoDebug */,
+				B200001A2F7D0001000D9987 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B20000382F7D0001000D9987 /* Build configuration list for PBXNativeTarget "LogicFlowThumbnail" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B20000392F7D0001000D9987 /* Debug */,
+				B200003B2F7D0001000D9987 /* DemoDebug */,
+				B200003A2F7D0001000D9987 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

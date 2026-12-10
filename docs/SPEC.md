@@ -194,6 +194,21 @@ exposing sigrok's internals (ADR 0004).
   state timeline, helper and bridge status and firmware search paths.
 - Verified by: `e2e/analyzer-states.md`.
 
+### Mac integration
+
+- Finder shows a thumbnail of a session's channels and, on the space bar,
+  a preview with title, channels, sample rate, length and decoders. Files
+  over 64 MB show their size and "Open it in LogicFlow" instead.
+- Double-clicking a session file opens it in LogicFlow.
+- Shortcuts actions: *Capture* (optional duration in ms; returns
+  "80,000 samples at 8 MHz"), *Decode Capture* (recognized protocol, UART,
+  I²C or SPI; returns the transactions as CSV text), *Export Capture* (CSV
+  or RAW; returns the file), *Open Session*. Each opens LogicFlow and
+  says what to do when it cannot run (no analyzer ready, no capture yet,
+  nothing recognized). *Capture with LogicFlow* and *Export the LogicFlow
+  capture* work from Spotlight and Siri.
+- Verified by: `e2e/mac-integration.md`.
+
 ## Known limitations
 
 - Only decoders that read logic samples directly are offered; stacking a

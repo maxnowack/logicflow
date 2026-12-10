@@ -28,9 +28,14 @@ let package = Package(
                 "ViewModels"
             ]
         ),
+        // The Quick Look extensions' reader and renderer; they do not link the app.
+        .target(
+            name: "LogicFlowPreview",
+            path: "LogicFlowPreview"
+        ),
         .testTarget(
             name: "LogicFlowCoreTests",
-            dependencies: ["LogicFlowCore"],
+            dependencies: ["LogicFlowCore", "LogicFlowPreview"],
             path: "LogicFlowCoreTests"
         )
     ]

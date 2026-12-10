@@ -416,3 +416,39 @@ private struct FailingScanService: AcquisitionServing {
         _ = scenario
     }
 }
+
+/// The Shortcuts actions, on the mock: capture, decode, export CSV.
+final class AutomationTests: XCTestCase {
+    func testCaptureDecodeAndExportCSV() async throws {
+        let service = MockAcquisitionService(initialScenario: .readyDevice)
+        let model = await MainActor.run { AppModel(service: service, documentStore: SessionDocumentStore()) }
+        await MainActor.run { model.selectedScenario = .readyDevice }
+        await model.handleLaunch()
+
+        let session = try await model.captureForAutomation(durationMilliseconds: 2)
+        XCTAssertEqual(session.samples.count, 16_000)
+
+        let csv = try await model.exportForAutomation(format: .csv)
+        defer { try? FileManager.default.removeItem(at: csv.deletingLastPathComponent()) }
+        let header = try String(contentsOf: csv, encoding: .utf8).split(separator: "\n").first
+        XCTAssertEqual(header, "sample,time_seconds,value_hex")
+        XCTAssertEqual(csv.pathExtension, "csv")
+    }
+
+    func testActionsSayWhatToDoWhenTheyCannotRun() async throws {
+        let service = MockAcquisitionService(initialScenario: .noDevice)
+        let model = await MainActor.run { AppModel(service: service, documentStore: SessionDocumentStore()) }
+        do {
+            _ = try await model.exportForAutomation(format: .csv)
+            XCTFail("export without a capture")
+        } catch let error as AutomationError {
+            XCTAssertEqual(error, .noCapture)
+        }
+        do {
+            _ = try await model.captureForAutomation(durationMilliseconds: nil)
+            XCTFail("capture before launch")
+        } catch let error as AutomationError {
+            XCTAssertEqual(error, .notReady)
+        }
+    }
+}

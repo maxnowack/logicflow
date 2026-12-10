@@ -11,6 +11,7 @@ struct LogicFlowApp: App {
             MainWindowView(model: model)
                 .task {
                     appDelegate.model = model
+                    AutomationTarget.model = model
                     await model.handleLaunch()
                 }
         }
@@ -206,7 +207,25 @@ struct LogicFlowApp: App {
 
 /// Asks before quitting while captures are still unsaved.
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    weak var model: AppModel?
+    weak var model: AppModel? {
+        didSet { openPendingFiles() }
+    }
+    /// Session files Finder asked to open before the window had its model.
+    private var pendingFiles: [URL] = []
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        pendingFiles.append(contentsOf: urls)
+        openPendingFiles()
+    }
+
+    private func openPendingFiles() {
+        guard let model, !pendingFiles.isEmpty else { return }
+        let files = pendingFiles
+        pendingFiles = []
+        for url in files {
+            model.reopenRecentSession(url)
+        }
+    }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true

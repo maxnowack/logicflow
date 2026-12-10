@@ -63,11 +63,28 @@ An XPC service embedded in the app bundle under `Contents/XPCServices`.
   to `@rpath`, fails on any leftover `/opt/homebrew` or `/usr/local`
   reference and signs what it copied. The built app needs no Homebrew.
 
+### Quick Look extensions (`LogicFlowQuickLook/`, `LogicFlowThumbnail/`)
+
+Two sandboxed app extensions in `Contents/PlugIns`: the space-bar preview
+and the Finder thumbnail of `de.unsou.logicflow.session`, which the app
+exports and opens. Both compile `LogicFlowPreview/`, a reader of the
+session file's title, rate, channel names, samples and decoders and a
+renderer of a per-column overview; they do not link the app. Files over
+64 MB are not read (ADR 0010).
+
+### Shortcuts (`LogicFlow/Intents/`)
+
+App Intents *Capture*, *Decode Capture* (returns the transactions as
+CSV), *Export Capture* (CSV or RAW file) and *Open Session*. They open the
+app and call `AppModel`'s automation methods (`AppModel+Automation.swift`),
+which use the same paths as the menus.
+
 ### Core package (`Package.swift`)
 
 `LogicFlowCore` compiles `Models`, `Services` (without `Services/XPC`),
 `Support` and `ViewModels` as a SwiftPM library, so the logic is tested
-with `swift test` without Xcode or a device. It is not shipped.
+with `swift test` without Xcode or a device. `LogicFlowPreview` is the
+Quick Look reader. Neither is shipped as a library.
 
 ## Communication paths
 
@@ -136,7 +153,8 @@ trigger to `sr_trigger_*` with a 10 % pre-trigger capture ratio.
 
 ### Session file
 
-`.logicflowsession` (UTType conforming to JSON): a `CaptureSession` with
+`.logicflowsession` (UTType `de.unsou.logicflow.session`, exported by the
+app, conforming to `public.json`): a `CaptureSession` with
 title, source, configuration, trigger, trigger sample index, samples
 (`[UInt16]`, one bit per channel), channel labels, cursors and decoder
 annotations. Written and read only by `SessionDocumentStore`. Changes are
@@ -160,7 +178,10 @@ error.
 ### Files → app
 
 Session files the user opens are decoded with `Codable`; a malformed or
-inconsistent file is a user-presentable error, never a crash.
+inconsistent file is a user-presentable error, never a crash. The Quick
+Look extensions read any session file Finder shows them, sandboxed, with
+a 64 MB limit; a file they cannot decode keeps the document icon and the
+system's preview.
 
 ## Auth
 

@@ -39,7 +39,7 @@ A logic analyzer records the digital signals on a circuit's pins (high or low) m
 | 📏 **Measurements** | Frequency and duty cycle, Δt and 1/Δt between cursors and over a selection. Cursors snap to edges (⌥ to place freely). |
 | 🧩 **Protocol decoding** | Decode about 100 protocols with libsigrokdecode (I2C, SPI, UART, CAN, 1-Wire …) into lanes under the waveform; click an event to jump to it. |
 | 💾 **Sessions and export** | Save `.logicflowsession` files, browse recent captures (⌘[ / ⌘]), export **CSV** or **RAW** for Python, MATLAB or Excel. |
-| 🍏 **Built for the Mac** | Native menus and shortcuts, inspector sidebar, undo, context menus, VoiceOver, Increase Contrast, light and dark mode. |
+| 🍏 **Built for the Mac** | Native menus and shortcuts, inspector sidebar, undo, context menus, VoiceOver, Increase Contrast, light and dark mode. Session thumbnails and previews in Finder, and Shortcuts actions to capture, decode and export. |
 | 🩺 **Clear errors** | Unplugged analyzer or missing firmware? LogicFlow says what to do and offers a one-click fix (Reconnect ⌘R). |
 
 ## Why a sigrok alternative for macOS?
@@ -198,7 +198,8 @@ LogicFlow is a SwiftUI app with an AppKit waveform renderer. Device access runs 
 | --- | --- |
 | `LogicFlow/` | The app: models, services, `AppModel`, SwiftUI views and the AppKit waveform surface |
 | `LogicFlowAcquisitionHelper/` | The XPC helper and its libsigrok bridge (`Bridge/SigrokBridge.mm`) |
-| `LogicFlowCoreTests/`, `Package.swift` | The `LogicFlowCore` package and its tests (`swift test`) |
+| `LogicFlowQuickLook/`, `LogicFlowThumbnail/`, `LogicFlowPreview/` | Finder preview and thumbnail extensions and their shared session reader |
+| `LogicFlowCoreTests/`, `Package.swift` | The `LogicFlowCore` and `LogicFlowPreview` packages and their tests (`swift test`) |
 | `e2e/` | End-to-end test plans and their coverage index |
 | `docs/` | Living documents: [specification](docs/SPEC.md), [architecture](docs/ARCHITECTURE.md), [design](docs/DESIGN.md), [release](docs/RELEASE.md), and the working rules they follow |
 | `docs/adr/` | [Architecture decisions](docs/adr/README.md) |

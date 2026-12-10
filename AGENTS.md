@@ -516,7 +516,9 @@ says which lines did not apply and why.
 
 These rules cover the LogicFlow macOS app: SwiftUI and AppKit in
 `LogicFlow/`, the XPC helper with its Objective-C++ libsigrok bridge in
-`LogicFlowAcquisitionHelper/`, and the SwiftPM package `LogicFlowCore`
+`LogicFlowAcquisitionHelper/`, the Quick Look extensions
+(`LogicFlowQuickLook/`, `LogicFlowThumbnail/`, sharing `LogicFlowPreview/`),
+and the SwiftPM packages `LogicFlowCore` and `LogicFlowPreview`
 (`Package.swift`, tests in `LogicFlowCoreTests/`). Repository-wide rules
 live above; the architectural rules they specialise live in
 `docs/ARCHITECTURE_PRINCIPLES.md`. `docs/ARCHITECTURE.md` describes the
