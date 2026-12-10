@@ -2,9 +2,12 @@
 
 ## Status
 
-Not started. Drafted 2026-12-10 after the maintainer asked for all thirteen
-features proposed after the 1.0.0 release; waiting for confirmation of this
-plan and of the decisions under "Open questions".
+In progress since 2026-12-10: phase 1. The maintainer asked for all
+thirteen features proposed after the 1.0.0 release and confirmed this plan
+and its order. Decisions (2026-12-10): the cask lives in an own tap
+`maxnowack/homebrew-tap`; one release at the end of all phases, not one
+per phase; Sparkle's EdDSA key is kept in the login keychain only (no
+backup — losing it ends automatic updates for existing installs).
 
 ## Problem
 
@@ -144,10 +147,4 @@ installs the notarized DMG; `docs/RELEASE.md` lists both steps.
 
 ## Open questions
 
-1. Homebrew: own tap repository (`maxnowack/homebrew-tap`) or a pull
-   request to the official homebrew-cask (which usually rejects young
-   projects)?
-2. Sparkle's EdDSA key: generate a new one for LogicFlow and keep it in the
-   login keychain (and a copy in 1Password)?
-3. Releases: one release per finished phase (1.1, 1.2, …), or one release at
-   the end?
+None; the decisions are recorded in the status section.
