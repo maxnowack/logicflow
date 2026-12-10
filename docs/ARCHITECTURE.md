@@ -108,7 +108,12 @@ per sample. The app sends the samples because a session opened from a
 file never existed in the helper. It answers with a `DecodeResult`
 (annotations, `truncated`); each annotation carries its decoder row and,
 since 1.1, its annotation class (`classID`, e.g. `address-write`), from
-which the app groups transactions (`TransactionBuilder`); the app adds
+which the app groups transactions (`TransactionBuilder`). Since 1.1 the
+request may carry `stack` (decoders run on top of this one, bottom first,
+with display name and options; the helper links them with
+`srd_inst_stack`), each annotation names the decoder that produced it,
+and the catalog lists each decoder's `inputs` and `outputs` — all
+optional, so a 1.0 helper or app ignores them. The app adds
 its own annotations after a decode — timing findings from `TimingCheck`,
 class `lf-timing-warning` or `lf-timing-info` — to the same decoder, so
 they are saved and replaced with it, while protocol detection

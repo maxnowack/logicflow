@@ -241,8 +241,10 @@ struct DecoderSetupView: View {
 
     private var filteredDecoders: [DecoderDescriptor] {
         let query = search.trimmingCharacters(in: .whitespaces)
-        guard !query.isEmpty else { return model.availableDecoders }
-        return model.availableDecoders.filter { decoder in
+        // Decoders that read another decoder's output are offered on top of one, not here.
+        let readingChannels = model.availableDecoders.filter(\.readsChannels)
+        guard !query.isEmpty else { return readingChannels }
+        return readingChannels.filter { decoder in
             [decoder.id, decoder.displayName, decoder.longName ?? "", decoder.summary ?? ""]
                 .contains { $0.localizedCaseInsensitiveContains(query) }
         }
@@ -294,8 +296,35 @@ struct DecoderSetupView: View {
                             GridRow {
                                 Text(option.summary)
                                     .fixedSize(horizontal: false, vertical: true)
-                                optionControl(option, draft: draft)
+                                optionControl(option, binding: optionBinding(option, draft: draft))
                                     .frame(width: 140)
+                            }
+                        }
+                    }
+                }
+            }
+
+            let candidates = model.availableDecoders.filter { $0.canStack(on: descriptor) }
+            if !candidates.isEmpty {
+                section("On Top") {
+                    Picker("Decoder on top", selection: stackBinding(draft: draft)) {
+                        Text("None").tag("")
+                        ForEach(candidates) { candidate in
+                            Text(candidate.longName ?? candidate.displayName).tag(candidate.id)
+                        }
+                    }
+                    .frame(maxWidth: 320)
+                    .help("Decode what \(descriptor.displayName) carries, for example the contents of an EEPROM")
+                    if let stacked = candidates.first(where: { $0.id == (model.decoderDraft ?? draft).stack?.first?.decoderID }),
+                       let options = stacked.options, !options.isEmpty {
+                        Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
+                            ForEach(options) { option in
+                                GridRow {
+                                    Text(option.summary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    optionControl(option, binding: stackedOptionBinding(option, draft: draft))
+                                        .frame(width: 140)
+                                }
                             }
                         }
                     }
@@ -322,8 +351,7 @@ struct DecoderSetupView: View {
     }
 
     @ViewBuilder
-    private func optionControl(_ option: DecoderOptionSpec, draft: DecoderConfiguration) -> some View {
-        let binding = optionBinding(option, draft: draft)
+    private func optionControl(_ option: DecoderOptionSpec, binding: Binding<DecoderOptionValue>) -> some View {
         if option.allowedValues.isEmpty {
             TextField(option.summary, text: Binding(
                 get: { binding.wrappedValue.description },
@@ -368,6 +396,33 @@ struct DecoderSetupView: View {
                 var options = updated.options ?? [:]
                 options[option.id] = value == option.defaultValue ? nil : value
                 updated.options = options
+                model.decoderDraft = updated
+            }
+        )
+    }
+
+    /// The decoder stacked on the draft, "" for none; one level is offered.
+    private func stackBinding(draft: DecoderConfiguration) -> Binding<String> {
+        Binding(
+            get: { model.decoderDraft?.stack?.first?.decoderID ?? "" },
+            set: { decoderID in
+                var updated = model.decoderDraft ?? draft
+                updated.stack = decoderID.isEmpty ? nil : [StackedDecoder(decoderID: decoderID)]
+                model.decoderDraft = updated
+            }
+        )
+    }
+
+    private func stackedOptionBinding(_ option: DecoderOptionSpec, draft: DecoderConfiguration) -> Binding<DecoderOptionValue> {
+        Binding(
+            get: { model.decoderDraft?.stack?.first?.options?[option.id] ?? option.defaultValue },
+            set: { value in
+                var updated = model.decoderDraft ?? draft
+                guard var stacked = updated.stack?.first else { return }
+                var options = stacked.options ?? [:]
+                options[option.id] = value == option.defaultValue ? nil : value
+                stacked.options = options
+                updated.stack = [stacked]
                 model.decoderDraft = updated
             }
         )

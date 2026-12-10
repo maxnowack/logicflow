@@ -90,6 +90,13 @@ exposing sigrok's internals (ADR 0004).
   shorter capture to decode the rest.
 - A decoder that cannot run on the mapping is a usage error: it explains
   the fix and never blocks capturing.
+- Decoders that read another decoder's output instead of channels (an
+  EEPROM, an RTC, a sensor on I2C; about 60) are not listed on their own:
+  the sheet's *On Top* picker offers those that read the selected
+  decoder's output, with their options. Both run in one decode, each with
+  its own lanes and transaction rows; re-decoding replaces both. Such a
+  decoder interprets all traffic it receives — on a shared bus, it also
+  reads other devices' transfers.
 - After a capture, a bar under the capture strip suggests decodes the
   signals look like ("UART 115,200 baud on D0", "I²C 100 kHz on D1/D2",
   "SPI 1 MHz mode 0 on D3–D6", "PWM 10 kHz, 30 % on D7"); one click

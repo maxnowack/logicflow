@@ -6,7 +6,8 @@ import Foundation
 /// in-app mock and the helper's demo device produce the same signal.
 ///
 /// - D0: UART TX, 115 200 baud 8N1, a repeating text line
-/// - D1/D2: I2C SCL/SDA at 100 kHz, a write to 0x3C and a read from a temperature sensor at 0x48
+/// - D1/D2: I2C SCL/SDA at 100 kHz, a write to 0x3C, a read from a temperature sensor at 0x48
+///   and a write of "LF" to an EEPROM at 0x50
 /// - D3–D6: SPI CLK, MOSI, MISO, CS (mode 0, CS active low), a JEDEC ID read
 /// - D7: a 10 kHz PWM signal with 30 % duty cycle
 ///
@@ -16,6 +17,8 @@ nonisolated enum DemoSignalGenerator {
     static let uartText = Array("Hello from LogicFlow!\r\n".utf8)
     static let i2cWrite: (address: UInt8, bytes: [UInt8]) = (0x3C, [0x00, 0xAF])
     static let i2cRead: (address: UInt8, bytes: [UInt8]) = (0x48, [0x19, 0x80])
+    /// A 24Cxx EEPROM write: memory address 0x10, then "LF"; decodes through eeprom24xx.
+    static let i2cEEPROMWrite: (address: UInt8, bytes: [UInt8]) = (0x50, [0x10, 0x4C, 0x46])
     static let spiMOSI: [UInt8] = [0x9F, 0x00, 0x00, 0x00]
     static let spiMISO: [UInt8] = [0xFF, 0xEF, 0x40, 0x18]
 
@@ -89,6 +92,12 @@ nonisolated enum DemoSignalGenerator {
             byte(i2cRead.address << 1 | 1, acknowledged: true)
             for (index, value) in i2cRead.bytes.enumerated() {
                 byte(value, acknowledged: index < i2cRead.bytes.count - 1)
+            }
+            stop()
+            start()
+            byte(i2cEEPROMWrite.address << 1, acknowledged: true)
+            for value in i2cEEPROMWrite.bytes {
+                byte(value, acknowledged: true)
             }
             stop()
             track.emit([true, true], for: half * 40, into: &buffer)

@@ -103,7 +103,8 @@ No custom animation. Zoom and pan follow the input directly.
   previous/next, export, close. Table columns Time, Protocol, Operation,
   Address, Data (search hits bold in the accent color), Device, Status.
 - **Decoder setup sheet** — protocol picker, one channel picker per role,
-  Decode / Cancel.
+  options, *On Top* (decoder picker, "None" first, and the chosen
+  decoder's options), lanes, Decode / Cancel.
 - **Error alert** — title, explanation, primary recovery action, *Not Now*,
   *Copy Details*.
 - **Status message** — transient line in the capture strip (8 s), with an

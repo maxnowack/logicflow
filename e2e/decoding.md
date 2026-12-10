@@ -2,7 +2,7 @@
 
 Covers `docs/SPEC.md` §"Decoding". The demo signal carries real traffic:
 UART on D0 (115200 baud, "Hello from LogicFlow!"), I2C on D1/D2 (write
-0x3C, read 0x48), SPI mode 0 on D3–D6 (CLK, MOSI, MISO, CS#), PWM on D7.
+0x3C, read 0x48, EEPROM write "LF" at 0x10 to 0x50), SPI mode 0 on D3–D6 (CLK, MOSI, MISO, CS#), PWM on D7.
 
 ## Setup
 
@@ -25,3 +25,4 @@ Demo build, one completed capture, channels still named D0–D7.
 2. Click the I²C suggestion. **Expect:** I2C decodes on D1/D2 (renamed SCL/SDA), the suggestion disappears, the others stay.
 3. Click the SPI suggestion. **Expect:** SPI decodes with CS#; its "Timing" lane shows "SCK 1 MHz"; no timing warning (the demo is on spec), and "SCK 1 MHz" is not a row in the decoded data.
 4. × on the bar. **Expect:** the bar hides for this capture.
+5. Decode…, I²C with SCL = D1, SDA = D2, *On Top* "24xx I²C EEPROM" (chip generic). **Expect:** 24xx EEPROM lanes under the I²C lanes; searching `write (addr=10` finds "Page write (addr=10, 2 bytes): 4C 46".

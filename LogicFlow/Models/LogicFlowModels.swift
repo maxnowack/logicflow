@@ -305,6 +305,21 @@ struct DecoderDescriptor: Identifiable, Codable, Equatable, Sendable {
     var channels: [DecoderChannelSpec]? = nil
     var options: [DecoderOptionSpec]? = nil
     var annotationRows: [DecoderAnnotationRow]? = nil
+    /// What the decoder reads and writes: `logic` for channels, or another decoder's
+    /// output such as `i2c`; absent from a helper older than 1.1.
+    var inputs: [String]? = nil
+    var outputs: [String]? = nil
+
+    /// True for a decoder that reads channels rather than another decoder's output.
+    nonisolated var readsChannels: Bool {
+        inputs?.contains("logic") ?? true
+    }
+
+    /// True when this decoder can read `base`'s output.
+    nonisolated func canStack(on base: DecoderDescriptor) -> Bool {
+        guard !readsChannels, let inputs, let outputs = base.outputs else { return false }
+        return !Set(inputs).isDisjoint(with: outputs)
+    }
 
     /// The decoder's signals, required ones first.
     nonisolated var allChannels: [DecoderChannelSpec] {
@@ -444,6 +459,13 @@ struct DecoderConfiguration: Codable, Equatable, Sendable {
     var options: [String: DecoderOptionValue]? = nil
     /// Annotation rows to keep; nil keeps the descriptor's default rows.
     var visibleRows: [String]? = nil
+    /// Decoders stacked on this one, bottom first; absent in sessions saved by 1.0.
+    var stack: [StackedDecoder]? = nil
+
+    /// Every decoder this configuration runs, its own first.
+    nonisolated var decoderIDs: [String] {
+        [decoderID] + (stack ?? []).map(\.decoderID)
+    }
 
     /// Channel index per decoder channel ID.
     nonisolated var assignments: [String: Int] {
@@ -460,6 +482,20 @@ struct DecoderConfiguration: Codable, Equatable, Sendable {
             channelMap[role] = channel
         }
     }
+}
+
+/// A decoder that reads another decoder's output instead of channels, e.g. `eeprom24xx`
+/// on `i2c`. Saved in session files.
+struct StackedDecoder: Codable, Equatable, Sendable {
+    var decoderID: String
+    var options: [String: DecoderOptionValue]? = nil
+}
+
+/// A stacked decoder as the helper runs it.
+struct StackedDecodeRequest: Codable, Equatable, Sendable {
+    let decoderID: String
+    let displayName: String
+    let options: [String: DecoderOptionValue]
 }
 
 struct DecoderAnnotation: Identifiable, Codable, Equatable, Sendable {
@@ -497,6 +533,8 @@ struct DecodeRequest: Codable, Equatable, Sendable {
     /// Bytes per sample in the packed sample data: 1 up to 8 channels, else 2.
     let unitSize: Int
     let annotationLimit: Int
+    /// Decoders stacked on this one, bottom first.
+    var stack: [StackedDecodeRequest]? = nil
 
     /// Most annotations one decode keeps; the rest of the capture is not decoded.
     nonisolated static let defaultAnnotationLimit = 500_000
@@ -509,8 +547,10 @@ struct DecodeRequest: Codable, Equatable, Sendable {
         visibleRows: [String]?,
         sampleRateHz: Int,
         unitSize: Int,
-        annotationLimit: Int
+        annotationLimit: Int,
+        stack: [StackedDecodeRequest]? = nil
     ) {
+        self.stack = stack
         self.decoderID = decoderID
         self.displayName = displayName
         self.channels = channels
@@ -521,8 +561,16 @@ struct DecodeRequest: Codable, Equatable, Sendable {
         self.annotationLimit = annotationLimit
     }
 
-    /// The request for running `configuration` on `session`.
-    nonisolated init(session: CaptureSession, configuration: DecoderConfiguration, descriptor: DecoderDescriptor, annotationLimit: Int = defaultAnnotationLimit) {
+    /// The request for running `configuration` on `session`; `catalog` names the stacked decoders.
+    nonisolated init(session: CaptureSession, configuration: DecoderConfiguration, descriptor: DecoderDescriptor,
+                     catalog: [DecoderDescriptor] = [], annotationLimit: Int = defaultAnnotationLimit) {
+        let stack = (configuration.stack ?? []).map { entry in
+            StackedDecodeRequest(
+                decoderID: entry.decoderID,
+                displayName: catalog.first { $0.id == entry.decoderID }?.displayName ?? entry.decoderID,
+                options: entry.options ?? [:]
+            )
+        }
         self.init(
             decoderID: configuration.decoderID,
             displayName: descriptor.displayName,
@@ -531,7 +579,8 @@ struct DecodeRequest: Codable, Equatable, Sendable {
             visibleRows: configuration.visibleRows ?? descriptor.defaultVisibleRows,
             sampleRateHz: session.sampleRateHz,
             unitSize: session.channelCount > 8 ? 2 : 1,
-            annotationLimit: annotationLimit
+            annotationLimit: annotationLimit,
+            stack: stack.isEmpty ? nil : stack
         )
     }
 

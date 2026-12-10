@@ -900,7 +900,7 @@ final class AppModel: ObservableObject {
         showStatusMessage("Decoding \(descriptor.displayName)…")
 
         do {
-            let request = DecodeRequest(session: session, configuration: config, descriptor: descriptor)
+            let request = DecodeRequest(session: session, configuration: config, descriptor: descriptor, catalog: availableDecoders)
             let result = try await service.decode(session: session, request: request)
             let annotations = result.annotations
             let samples = session.samples, rate = session.sampleRateHz, labels = session.channelLabels
@@ -910,7 +910,9 @@ final class AppModel: ObservableObject {
             }.value
             guard var updatedSession = currentSession, updatedSession.id == session.id else { return }
             registerSessionUndo("Decode \(descriptor.displayName)")
-            updatedSession.annotations.removeAll { $0.decoderID == config.decoderID }
+            // The previous run of this decoder may have had other decoders stacked on it.
+            let replaced = Set(config.decoderIDs + (updatedSession.activeDecoders.first { $0.decoderID == config.decoderID }?.decoderIDs ?? []))
+            updatedSession.annotations.removeAll { replaced.contains($0.decoderID) }
             updatedSession.annotations.append(contentsOf: annotations)
             updatedSession.annotations.append(contentsOf: timing)
             updatedSession.annotations.sort { $0.startSample < $1.startSample }

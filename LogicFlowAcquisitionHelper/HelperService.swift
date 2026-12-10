@@ -245,18 +245,23 @@ final class HelperService: NSObject, AcquisitionXPCProtocol {
         decodeQueue.async { [self] in
             do {
                 let request = try XPCPayloadCodec.decode(DecodeRequest.self, from: requestData)
-                let options = request.options.mapValues { value -> Any in
-                    switch value {
-                    case .string(let text): return text
-                    case .integer(let number): return NSNumber(value: number)
-                    case .number(let number): return NSNumber(value: number)
+                func bridgeOptions(_ options: [String: DecoderOptionValue]) -> [String: Any] {
+                    options.mapValues { value -> Any in
+                        switch value {
+                        case .string(let text): return text
+                        case .integer(let number): return NSNumber(value: number)
+                        case .number(let number): return NSNumber(value: number)
+                        }
                     }
                 }
+                let options = bridgeOptions(request.options)
+                let stack = (request.stack ?? []).map { ["id": $0.decoderID, "options": bridgeOptions($0.options)] as [String: Any] }
                 let output = try decodeBridge.decode(
                     withDecoderID: request.decoderID,
                     channels: request.channels.mapValues { NSNumber(value: $0) },
                     options: options,
                     visibleRows: request.visibleRows,
+                    stack: stack.isEmpty ? nil : stack,
                     sampleRateHz: UInt64(max(request.sampleRateHz, 1)),
                     samples: samples,
                     unitSize: request.unitSize,
@@ -316,7 +321,9 @@ final class HelperService: NSObject, AcquisitionXPCProtocol {
             summary: entry["desc"] as? String,
             channels: allChannels,
             options: options,
-            annotationRows: rows
+            annotationRows: rows,
+            inputs: entry["inputs"] as? [String],
+            outputs: entry["outputs"] as? [String]
         )
     }
 
@@ -334,14 +341,16 @@ final class HelperService: NSObject, AcquisitionXPCProtocol {
                   let start = (entry["start"] as? NSNumber)?.intValue,
                   let end = (entry["end"] as? NSNumber)?.intValue else { return nil }
             let rowDescription = entry["rowDesc"] as? String ?? ""
+            let decoderID = entry["decoder"] as? String ?? request.decoderID
+            let displayName = request.stack?.first { $0.decoderID == decoderID }?.displayName ?? request.displayName
             return DecoderAnnotation(
                 id: UUID(),
-                decoderID: request.decoderID,
+                decoderID: decoderID,
                 title: title,
                 detail: title,
                 startSample: start,
                 endSample: max(end, start),
-                laneTitle: rowDescription.isEmpty ? request.displayName : "\(request.displayName) \(rowDescription)",
+                laneTitle: rowDescription.isEmpty ? displayName : "\(displayName) \(rowDescription)",
                 rowID: entry["row"] as? String,
                 alternateTitles: texts.count > 1 ? Array(texts.dropFirst()) : nil,
                 classID: entry["class"] as? String

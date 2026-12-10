@@ -18,18 +18,21 @@ NS_ASSUME_NONNULL_BEGIN
                           decodersPath:(nullable NSString *)decodersPath
                             pythonHome:(nullable NSString *)pythonHome;
 
-/// One dictionary per decoder that reads logic samples directly: id, name, longname,
-/// desc, channels and optionalChannels (each [{id, name, desc}]), options
-/// ([{id, desc, default, values}], values as NSString or NSNumber) and
-/// annotationRows ([{id, desc}]).
+/// One dictionary per decoder that reads logic samples or another decoder's output: id,
+/// name, longname, desc, channels and optionalChannels (each [{id, name, desc}]), options
+/// ([{id, desc, default, values}], values as NSString or NSNumber), annotationRows
+/// ([{id, desc}]), inputs and outputs (["logic"], ["i2c"], …).
 - (NSArray<NSDictionary *> *)decoderCatalog;
 
-/// Decodes `samples` and returns {annotations: [{start, end, row, rowDesc, texts}],
-/// truncated}. Annotations of rows not in `visibleRows` are dropped; nil keeps all.
+/// Decodes `samples` and returns {annotations: [{decoder, start, end, row, rowDesc, class,
+/// texts}], truncated}. `stack` lists decoders ([{id, options}]) stacked in order on top of
+/// this one, each reading the output of the one below. Annotations of this decoder's rows
+/// not in `visibleRows` are dropped; nil keeps all; stacked decoders keep every row.
 - (nullable NSDictionary *)decodeWithDecoderID:(NSString *)decoderID
                                       channels:(NSDictionary<NSString *, NSNumber *> *)channels
                                        options:(NSDictionary<NSString *, id> *)options
                                    visibleRows:(nullable NSArray<NSString *> *)visibleRows
+                                         stack:(nullable NSArray<NSDictionary *> *)stack
                                   sampleRateHz:(unsigned long long)sampleRateHz
                                        samples:(NSData *)samples
                                       unitSize:(NSInteger)unitSize

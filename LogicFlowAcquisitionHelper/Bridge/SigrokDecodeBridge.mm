@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <functional>
+#include <vector>
 
 // Types and constants copied from libsigrokdecode.h of libsigrokdecode 0.5.3 (the
 // bundled version) and from glib's gslist.h, gvariant.h and ghash.h. A layout or a
@@ -84,7 +85,19 @@ struct srd_proto_data_annotation {
 };
 
 struct srd_session;
-struct srd_decoder_inst;
+
+// libsigrokdecode.h: struct srd_decoder_inst, the leading field only; the bridge reads
+// nothing past it and never allocates one.
+struct srd_decoder_inst {
+    struct srd_decoder *decoder;
+};
+
+// libsigrokdecode.h: struct srd_pd_output, the leading fields up to `di`.
+struct srd_pd_output {
+    int pdo_id;
+    int output_type;
+    struct srd_decoder_inst *di;
+};
 
 typedef void (*srd_pd_output_callback)(struct srd_proto_data *pdata, void *cb_data);
 typedef int (*srd_log_callback)(void *cb_data, int loglevel, const char *format, va_list args);
@@ -101,6 +114,7 @@ typedef int (*srd_session_destroy_fn)(struct srd_session *sess);
 typedef int (*srd_pd_output_callback_add_fn)(struct srd_session *sess, int output_type, srd_pd_output_callback cb, void *cb_data);
 typedef struct srd_decoder_inst *(*srd_inst_new_fn)(struct srd_session *sess, const char *id, GHashTable *options);
 typedef int (*srd_inst_channel_set_all_fn)(struct srd_decoder_inst *di, GHashTable *channels);
+typedef int (*srd_inst_stack_fn)(struct srd_session *sess, struct srd_decoder_inst *di_from, struct srd_decoder_inst *di_to);
 typedef int (*srd_log_callback_set_fn)(srd_log_callback cb, void *cb_data);
 typedef int (*srd_log_loglevel_set_fn)(int loglevel);
 typedef const char *(*srd_strerror_fn)(int error_code);
@@ -137,10 +151,11 @@ private:
 /// State the annotation callback writes into during one decode.
 struct LFDDecodeContext {
     NSMutableArray<NSDictionary *> *annotations;
-    NSDictionary<NSNumber *, NSString *> *rowOfClass;
-    /// The decoder's annotation class IDs by index, e.g. `address-write`.
-    NSArray<NSString *> *classIDs;
-    NSDictionary<NSString *, NSString *> *rowDescriptions;
+    /// Per decoder ID: rowOfClass, classIDs (annotation class IDs by index, e.g.
+    /// `address-write`) and rowDescriptions, from -classTablesForDecoder:.
+    NSDictionary<NSString *, NSDictionary *> *tables;
+    /// The decoder that reads the channels; `visibleRows` applies to it only.
+    NSString *baseDecoderID;
     NSSet<NSString *> *visibleRows;
     NSInteger limit;
     BOOL truncated;
@@ -152,8 +167,17 @@ static void LFDAnnotationCallback(struct srd_proto_data *pdata, void *cb_data) {
         return;
     }
     struct srd_proto_data_annotation *annotation = (struct srd_proto_data_annotation *)pdata->data;
-    NSString *row = context->rowOfClass[@(annotation->ann_class)] ?: [NSString stringWithFormat:@"class-%d", annotation->ann_class];
-    if (context->visibleRows != nil && ![context->visibleRows containsObject:row]) {
+    struct srd_pd_output *output = (struct srd_pd_output *)pdata->pdo;
+    NSString *decoderID = context->baseDecoderID;
+    if (output != NULL && output->di != NULL && output->di->decoder != NULL && output->di->decoder->id != NULL) {
+        decoderID = [NSString stringWithUTF8String:output->di->decoder->id] ?: decoderID;
+    }
+    NSDictionary *tables = context->tables[decoderID] ?: context->tables[context->baseDecoderID];
+    NSDictionary<NSNumber *, NSString *> *rowOfClass = tables[@"rowOfClass"];
+    NSArray<NSString *> *classIDs = tables[@"classIDs"];
+    NSDictionary<NSString *, NSString *> *rowDescriptions = tables[@"rowDescriptions"];
+    NSString *row = rowOfClass[@(annotation->ann_class)] ?: [NSString stringWithFormat:@"class-%d", annotation->ann_class];
+    if ([decoderID isEqualToString:context->baseDecoderID] && context->visibleRows != nil && ![context->visibleRows containsObject:row]) {
         return;
     }
     if ((NSInteger)context->annotations.count >= context->limit) {
@@ -173,10 +197,11 @@ static void LFDAnnotationCallback(struct srd_proto_data *pdata, void *cb_data) {
     [context->annotations addObject:@{
         @"start": @(pdata->start_sample),
         @"end": @(pdata->end_sample),
+        @"decoder": decoderID,
         @"row": row,
-        @"rowDesc": context->rowDescriptions[row] ?: row,
-        @"class": annotation->ann_class >= 0 && annotation->ann_class < (int)context->classIDs.count
-            ? context->classIDs[annotation->ann_class]
+        @"rowDesc": rowDescriptions[row] ?: row,
+        @"class": annotation->ann_class >= 0 && annotation->ann_class < (int)classIDs.count
+            ? classIDs[annotation->ann_class]
             : [NSString stringWithFormat:@"class-%d", annotation->ann_class],
         @"texts": texts
     }];
@@ -364,13 +389,22 @@ static NSArray<NSDictionary *> *LFDChannels(LFDGSList *list) {
             continue;
         }
         BOOL readsLogic = NO;
+        NSMutableArray<NSString *> *inputs = [NSMutableArray array];
+        NSMutableArray<NSString *> *outputs = [NSMutableArray array];
         for (LFDGSList *input = decoder->inputs; input != NULL; input = input->next) {
-            if (input->data != NULL && strcmp((const char *)input->data, "logic") == 0) {
-                readsLogic = YES;
+            if (input->data != NULL) {
+                [inputs addObject:LFDString((const char *)input->data)];
+                readsLogic = readsLogic || strcmp((const char *)input->data, "logic") == 0;
             }
         }
-        // Some decoders (uart) have only optional channels; a decoder with none reads no signal.
-        if (!readsLogic || (decoder->channels == NULL && decoder->opt_channels == NULL)) {
+        for (LFDGSList *output = decoder->outputs; output != NULL; output = output->next) {
+            if (output->data != NULL) {
+                [outputs addObject:LFDString((const char *)output->data)];
+            }
+        }
+        // Some decoders (uart) have only optional channels; a logic decoder with none reads
+        // no signal. A decoder that reads another decoder's output is listed for stacking.
+        if (inputs.count == 0 || (readsLogic && decoder->channels == NULL && decoder->opt_channels == NULL)) {
             continue;
         }
 
@@ -407,7 +441,9 @@ static NSArray<NSDictionary *> *LFDChannels(LFDGSList *list) {
             @"channels": LFDChannels(decoder->channels),
             @"optionalChannels": LFDChannels(decoder->opt_channels),
             @"options": options,
-            @"annotationRows": rows
+            @"annotationRows": rows,
+            @"inputs": inputs,
+            @"outputs": outputs
         }];
     }
     _catalog = [catalog copy];
@@ -441,10 +477,74 @@ static NSArray<NSDictionary *> *LFDChannels(LFDGSList *list) {
                            userInfo:@{NSLocalizedDescriptionKey: message, @"details": details ?: @""}];
 }
 
+/// Which row each annotation class of `decoder` is drawn in, its class IDs by index and
+/// its row descriptions. Classes outside every row get a row of their own.
+- (NSDictionary *)classTablesForDecoder:(struct srd_decoder *)decoder {
+    NSMutableDictionary<NSNumber *, NSString *> *rowOfClass = [NSMutableDictionary dictionary];
+    NSMutableDictionary<NSString *, NSString *> *rowDescriptions = [NSMutableDictionary dictionary];
+    for (LFDGSList *entry = decoder->annotation_rows; entry != NULL; entry = entry->next) {
+        struct srd_decoder_annotation_row *row = (struct srd_decoder_annotation_row *)entry->data;
+        if (row == NULL || row->id == NULL) {
+            continue;
+        }
+        NSString *rowID = LFDString(row->id);
+        rowDescriptions[rowID] = LFDString(row->desc);
+        for (LFDGSList *cls = row->ann_classes; cls != NULL; cls = cls->next) {
+            rowOfClass[@((int)(intptr_t)cls->data)] = rowID;
+        }
+    }
+    int classIndex = 0;
+    NSMutableArray<NSString *> *classIDs = [NSMutableArray array];
+    for (LFDGSList *entry = decoder->annotations; entry != NULL; entry = entry->next, classIndex++) {
+        // Each class is a list of two strings: its ID and its description.
+        LFDGSList *pair = (LFDGSList *)entry->data;
+        NSString *classID = pair != NULL ? LFDString((const char *)pair->data) : [NSString stringWithFormat:@"class-%d", classIndex];
+        [classIDs addObject:classID];
+        if (rowOfClass[@(classIndex)] != nil) {
+            continue;
+        }
+        NSString *classDesc = (pair != NULL && pair->next != NULL) ? LFDString((const char *)pair->next->data) : classID;
+        rowOfClass[@(classIndex)] = classID;
+        rowDescriptions[classID] = classDesc;
+    }
+
+    return @{@"rowOfClass": rowOfClass, @"classIDs": classIDs, @"rowDescriptions": rowDescriptions};
+}
+
+/// The options of `decoder` the caller set, typed like their defaults. The caller destroys
+/// the table.
+- (GHashTable *)newOptionTableForDecoder:(struct srd_decoder *)decoder options:(NSDictionary<NSString *, id> *)options {
+    g_hash_table_new_full_fn hash_new = (g_hash_table_new_full_fn)[self glib:"g_hash_table_new_full"];
+    g_hash_table_insert_fn hash_insert = (g_hash_table_insert_fn)[self glib:"g_hash_table_insert"];
+    LFDGHashFunc str_hash = (LFDGHashFunc)[self glib:"g_str_hash"];
+    LFDGEqualFunc str_equal = (LFDGEqualFunc)[self glib:"g_str_equal"];
+    LFDGDestroyNotify g_free_ptr = (LFDGDestroyNotify)[self glib:"g_free"];
+    g_strdup_fn strdup_fn = (g_strdup_fn)[self glib:"g_strdup"];
+    g_variant_ref_sink_fn ref_sink = (g_variant_ref_sink_fn)[self glib:"g_variant_ref_sink"];
+    g_variant_unref_fn variant_unref = (g_variant_unref_fn)[self glib:"g_variant_unref"];
+    GHashTable *table = hash_new(str_hash, str_equal, g_free_ptr, (LFDGDestroyNotify)variant_unref);
+    for (LFDGSList *entry = decoder->options; entry != NULL; entry = entry->next) {
+        struct srd_decoder_option *option = (struct srd_decoder_option *)entry->data;
+        if (option == NULL || option->id == NULL) {
+            continue;
+        }
+        id value = options[LFDString(option->id)];
+        if (value == nil) {
+            continue;
+        }
+        GVariant *variant = [self variantForValue:value likeDefault:option->def];
+        if (variant != NULL) {
+            hash_insert(table, strdup_fn(option->id), ref_sink(variant));
+        }
+    }
+    return table;
+}
+
 - (NSDictionary *)decodeWithDecoderID:(NSString *)decoderID
                              channels:(NSDictionary<NSString *, NSNumber *> *)channels
                               options:(NSDictionary<NSString *, id> *)options
                           visibleRows:(NSArray<NSString *> *)visibleRows
+                                stack:(NSArray<NSDictionary *> *)stack
                          sampleRateHz:(unsigned long long)sampleRateHz
                               samples:(NSData *)samples
                              unitSize:(NSInteger)unitSize
@@ -466,6 +566,7 @@ static NSArray<NSDictionary *> *LFDChannels(LFDGSList *list) {
     srd_pd_output_callback_add_fn callback_add = (srd_pd_output_callback_add_fn)[self srd:"srd_pd_output_callback_add"];
     srd_inst_new_fn inst_new = (srd_inst_new_fn)[self srd:"srd_inst_new"];
     srd_inst_channel_set_all_fn channel_set_all = (srd_inst_channel_set_all_fn)[self srd:"srd_inst_channel_set_all"];
+    srd_inst_stack_fn inst_stack = (srd_inst_stack_fn)[self srd:"srd_inst_stack"];
     srd_strerror_fn strerror_fn = (srd_strerror_fn)[self srd:"srd_strerror"];
     g_hash_table_new_full_fn hash_new = (g_hash_table_new_full_fn)[self glib:"g_hash_table_new_full"];
     g_hash_table_insert_fn hash_insert = (g_hash_table_insert_fn)[self glib:"g_hash_table_insert"];
@@ -502,36 +603,28 @@ static NSArray<NSDictionary *> *LFDChannels(LFDGSList *list) {
         return nil;
     }
 
-    // Which row each annotation class is drawn in. Classes outside every row get their own.
-    NSMutableDictionary<NSNumber *, NSString *> *rowOfClass = [NSMutableDictionary dictionary];
-    NSMutableDictionary<NSString *, NSString *> *rowDescriptions = [NSMutableDictionary dictionary];
-    for (LFDGSList *entry = decoder->annotation_rows; entry != NULL; entry = entry->next) {
-        struct srd_decoder_annotation_row *row = (struct srd_decoder_annotation_row *)entry->data;
-        if (row == NULL || row->id == NULL) {
-            continue;
+    // Decoders on top of this one, each reading the output of the one below it.
+    std::vector<struct srd_decoder *> stackedDecoders;
+    for (NSDictionary *entry in stack ?: @[]) {
+        NSString *stackedID = entry[@"id"];
+        struct srd_decoder *stacked = stackedID != nil ? get_by_id(stackedID.UTF8String) : NULL;
+        if (stacked == NULL || inst_stack == NULL) {
+            if (error != NULL) {
+                *error = [self errorWithCode:3 message:@"This decoder is not available" details:[NSString stringWithFormat:@"Unknown stacked decoder %@", stackedID]];
+            }
+            return nil;
         }
-        NSString *rowID = LFDString(row->id);
-        rowDescriptions[rowID] = LFDString(row->desc);
-        for (LFDGSList *cls = row->ann_classes; cls != NULL; cls = cls->next) {
-            rowOfClass[@((int)(intptr_t)cls->data)] = rowID;
-        }
-    }
-    int classIndex = 0;
-    NSMutableArray<NSString *> *classIDs = [NSMutableArray array];
-    for (LFDGSList *entry = decoder->annotations; entry != NULL; entry = entry->next, classIndex++) {
-        // Each class is a list of two strings: its ID and its description.
-        LFDGSList *pair = (LFDGSList *)entry->data;
-        NSString *classID = pair != NULL ? LFDString((const char *)pair->data) : [NSString stringWithFormat:@"class-%d", classIndex];
-        [classIDs addObject:classID];
-        if (rowOfClass[@(classIndex)] != nil) {
-            continue;
-        }
-        NSString *classDesc = (pair != NULL && pair->next != NULL) ? LFDString((const char *)pair->next->data) : classID;
-        rowOfClass[@(classIndex)] = classID;
-        rowDescriptions[classID] = classDesc;
+        stackedDecoders.push_back(stacked);
     }
 
-    GHashTable *optionTable = hash_new(str_hash, str_equal, g_free_ptr, (LFDGDestroyNotify)variant_unref);
+    NSMutableDictionary<NSString *, NSDictionary *> *tables = [NSMutableDictionary dictionary];
+    tables[decoderID] = [self classTablesForDecoder:decoder];
+    for (struct srd_decoder *stacked : stackedDecoders) {
+        tables[LFDString(stacked->id)] = [self classTablesForDecoder:stacked];
+    }
+
+    GHashTable *optionTable = [self newOptionTableForDecoder:decoder options:options];
+    std::vector<GHashTable *> stackedOptionTables;
     GHashTable *channelTable = hash_new(str_hash, str_equal, g_free_ptr, (LFDGDestroyNotify)variant_unref);
     struct srd_session *session = NULL;
     LFDScopeExit cleanup([&]() {
@@ -539,25 +632,13 @@ static NSArray<NSDictionary *> *LFDChannels(LFDGSList *list) {
             session_destroy(session);
         }
         hash_destroy(optionTable);
+        for (GHashTable *table : stackedOptionTables) {
+            hash_destroy(table);
+        }
         hash_destroy(channelTable);
         LFDLogBuffer = nil;
     });
     LFDLogBuffer = [NSMutableString string];
-
-    for (LFDGSList *entry = decoder->options; entry != NULL; entry = entry->next) {
-        struct srd_decoder_option *option = (struct srd_decoder_option *)entry->data;
-        if (option == NULL || option->id == NULL) {
-            continue;
-        }
-        id value = options[LFDString(option->id)];
-        if (value == nil) {
-            continue;
-        }
-        GVariant *variant = [self variantForValue:value likeDefault:option->def];
-        if (variant != NULL) {
-            hash_insert(optionTable, strdup_fn(option->id), ref_sink(variant));
-        }
-    }
 
     NSInteger channelBits = unitSize * 8;
     for (NSString *channelID in channels) {
@@ -593,14 +674,30 @@ static NSArray<NSDictionary *> *LFDChannels(LFDGSList *list) {
         return nil;
     }
 
+    struct srd_decoder_inst *below = instance;
+    for (NSUInteger index = 0; index < stackedDecoders.size(); index++) {
+        struct srd_decoder *stacked = stackedDecoders[index];
+        NSDictionary *stackedOptions = [stack[index][@"options"] isKindOfClass:[NSDictionary class]] ? stack[index][@"options"] : @{};
+        GHashTable *table = [self newOptionTableForDecoder:stacked options:stackedOptions];
+        stackedOptionTables.push_back(table);
+        struct srd_decoder_inst *above = inst_new(session, stacked->id, table);
+        if (above == NULL || inst_stack(session, below, above) != SRD_OK) {
+            if (error != NULL) {
+                *error = [self errorWithCode:12 message:[NSString stringWithFormat:@"%@ cannot read this decoder's output", LFDString(stacked->name)]
+                                     details:LFDLogBuffer.length > 0 ? [LFDLogBuffer copy] : @"srd_inst_stack failed"];
+            }
+            return nil;
+        }
+        below = above;
+    }
+
     // The samplerate is applied to the instances that exist when it is set.
     metadata_set(session, SRD_CONF_SAMPLERATE, new_uint64(sampleRateHz));
 
     LFDDecodeContext context;
     context.annotations = [NSMutableArray array];
-    context.rowOfClass = rowOfClass;
-    context.classIDs = classIDs;
-    context.rowDescriptions = rowDescriptions;
+    context.tables = tables;
+    context.baseDecoderID = decoderID;
     context.visibleRows = visibleRows != nil ? [NSSet setWithArray:visibleRows] : nil;
     context.limit = MAX(annotationLimit, 1);
     context.truncated = NO;

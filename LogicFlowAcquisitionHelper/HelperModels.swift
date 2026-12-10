@@ -109,6 +109,20 @@ struct DecoderConfiguration: Codable {
     var channels: [String: Int]? = nil
     var options: [String: DecoderOptionValue]? = nil
     var visibleRows: [String]? = nil
+    var stack: [StackedDecoder]? = nil
+}
+
+/// A decoder that reads another decoder's output instead of channels.
+struct StackedDecoder: Codable {
+    var decoderID: String
+    var options: [String: DecoderOptionValue]? = nil
+}
+
+/// A stacked decoder as the helper runs it.
+struct StackedDecodeRequest: Codable {
+    let decoderID: String
+    let displayName: String
+    let options: [String: DecoderOptionValue]
 }
 
 struct DecoderAnnotation: Codable {
@@ -183,6 +197,7 @@ struct DecodeRequest: Codable {
     let sampleRateHz: Int
     let unitSize: Int
     let annotationLimit: Int
+    var stack: [StackedDecodeRequest]? = nil
 }
 
 struct UserPresentableError: Error, Codable, Equatable {
@@ -220,6 +235,8 @@ struct DecoderDescriptor: Codable {
     var channels: [DecoderChannelSpec]? = nil
     var options: [DecoderOptionSpec]? = nil
     var annotationRows: [DecoderAnnotationRow]? = nil
+    var inputs: [String]? = nil
+    var outputs: [String]? = nil
 }
 
 struct CaptureSession: Codable {
