@@ -207,7 +207,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-				shellScript = "set -e\nmkdir -p \"$TARGET_BUILD_DIR/$WRAPPER_NAME/Contents/XPCServices\"\nrm -rf \"$TARGET_BUILD_DIR/$WRAPPER_NAME/Contents/XPCServices/LogicFlowAcquisitionHelper.xpc\"\ncp -R \"$TARGET_BUILD_DIR/LogicFlowAcquisitionHelper.xpc\" \"$TARGET_BUILD_DIR/$WRAPPER_NAME/Contents/XPCServices/LogicFlowAcquisitionHelper.xpc\"\nHELPER=\"$TARGET_BUILD_DIR/$WRAPPER_NAME/Contents/XPCServices/LogicFlowAcquisitionHelper.xpc\"\nIDENTITY=\"${EXPANDED_CODE_SIGN_IDENTITY:--}\"\n\"$SRCROOT/scripts/bundle-helper-runtime.sh\" \"$HELPER\" \"$IDENTITY\"\n/usr/bin/codesign --force --sign \"$IDENTITY\" --preserve-metadata=identifier,entitlements,flags --timestamp=none \"$HELPER\"\n";
+				shellScript = "set -e\nmkdir -p \"$TARGET_BUILD_DIR/$WRAPPER_NAME/Contents/XPCServices\"\nrm -rf \"$TARGET_BUILD_DIR/$WRAPPER_NAME/Contents/XPCServices/LogicFlowAcquisitionHelper.xpc\"\ncp -R \"$TARGET_BUILD_DIR/LogicFlowAcquisitionHelper.xpc\" \"$TARGET_BUILD_DIR/$WRAPPER_NAME/Contents/XPCServices/LogicFlowAcquisitionHelper.xpc\"\nHELPER=\"$TARGET_BUILD_DIR/$WRAPPER_NAME/Contents/XPCServices/LogicFlowAcquisitionHelper.xpc\"\nIDENTITY=\"${EXPANDED_CODE_SIGN_IDENTITY:--}\"\n# A release is notarized: hardened runtime and a secure timestamp on everything signed.\nif [ \"$CONFIGURATION\" = \"Release\" ]; then export CODESIGN_FLAGS=\"--options runtime --timestamp\"; else export CODESIGN_FLAGS=\"--timestamp=none\"; fi\n\"$SRCROOT/scripts/bundle-helper-runtime.sh\" \"$HELPER\" \"$IDENTITY\"\n/usr/bin/codesign --force --sign \"$IDENTITY\" --preserve-metadata=identifier,entitlements,flags $CODESIGN_FLAGS \"$HELPER\"\n";
 			showEnvVarsInLog = 0;
 		};
 /* End PBXShellScriptBuildPhase section */
@@ -442,7 +442,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = de.unsou.LogicFlow;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -475,7 +475,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = de.unsou.LogicFlow;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -508,7 +508,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = de.unsou.LogicFlow;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -539,7 +539,7 @@
 					"@loader_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 26.4;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = de.unsou.LogicFlow.AcquisitionHelper;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -558,7 +558,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 95ZC649QPM;
 				ENABLE_APP_SANDBOX = NO;
-				ENABLE_HARDENED_RUNTIME = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "LogicFlowAcquisitionHelper/LogicFlowAcquisitionHelper-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = "LogicFlow Acquisition Helper";
@@ -568,7 +568,7 @@
 					"@loader_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 26.4;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = de.unsou.LogicFlow.AcquisitionHelper;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -597,7 +597,7 @@
 					"@loader_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 26.4;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = de.unsou.LogicFlow.AcquisitionHelper;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;

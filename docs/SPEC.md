@@ -124,8 +124,8 @@ exposing sigrok's internals (ADR 0004).
 - **Not verified on hardware:** analyzer detection, firmware upload,
   edge trigger through libsigrok, capture accuracy and throughput, hotplug
   recovery.
-- The bundled firmware file is a placeholder that validates bundling and
-  lookup; the real fx2lafw firmware comes with the libsigrok installation.
+- The fx2lafw firmware ships inside the app (the files Homebrew's
+  libsigrok installs); its upload has not been verified on hardware.
 - Session files are plain JSON, not a documented package format.
 - Export supports CSV and RAW only.
 - The demo scenario picker affects the in-app mock only, not the helper.

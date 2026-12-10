@@ -57,7 +57,9 @@ An XPC service embedded in the app bundle under `Contents/XPCServices`.
 - **Bundled runtime:** `scripts/bundle-helper-runtime.sh`, run by the
   app target's "Embed Acquisition Helper" phase, copies libsigrok,
   libsigrokdecode and their whole dylib closure, a stripped Python
-  framework and the decoders into the helper, rewrites every install name
+  framework, the decoders, the fx2lafw firmware (found through
+  `SIGROK_FIRMWARE_DIR`, which the bridge sets) and every license text
+  into the helper, rewrites every install name
   to `@rpath`, fails on any leftover `/opt/homebrew` or `/usr/local`
   reference and signs what it copied. The built app needs no Homebrew.
 

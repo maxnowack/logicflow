@@ -1,5 +1,5 @@
 #!/bin/bash
-# Bundles libsigrok, libsigrokdecode, their decoders and a Python runtime into the
+# Bundles libsigrok, libsigrokdecode, their decoders, the fx2lafw firmware and a Python runtime into the
 # acquisition helper, so the app runs on a Mac without Homebrew.
 #
 #   bundle-helper-runtime.sh <helper.xpc> [codesign identity]
@@ -26,11 +26,13 @@ ROOTS=(
   "$BREW/opt/libsigrokdecode/lib/libsigrokdecode.4.dylib"
 )
 DECODERS="$BREW/opt/libsigrokdecode/share/libsigrokdecode/decoders"
+FIRMWARE="$BREW/share/sigrok-firmware"
 
 for root in "${ROOTS[@]}"; do
   [ -f "$root" ] || { echo "error: $root is missing. Run: brew install libsigrok libsigrokdecode" >&2; exit 1; }
 done
 [ -d "$DECODERS" ] || { echo "error: $DECODERS is missing" >&2; exit 1; }
+ls "$FIRMWARE"/fx2lafw-*.fw >/dev/null 2>&1 || { echo "error: no fx2lafw firmware in $FIRMWARE" >&2; exit 1; }
 
 mkdir -p "$FRAMEWORKS" "$RESOURCES"
 
@@ -127,6 +129,12 @@ rm -rf "$RESOURCES/sigrokdecode"
 mkdir -p "$RESOURCES/sigrokdecode"
 rsync -a --exclude '__pycache__' --exclude '*.pyc' "$DECODERS/" "$RESOURCES/sigrokdecode/decoders/"
 
+# --- Firmware -------------------------------------------------------------------------
+# The helper sets SIGROK_FIRMWARE_DIR to this directory before libsigrok starts.
+
+rm -rf "$RESOURCES/sigrok-firmware"; mkdir -p "$RESOURCES/sigrok-firmware"
+cp "$FIRMWARE"/fx2lafw-*.fw "$RESOURCES/sigrok-firmware/"
+
 # --- Licenses -------------------------------------------------------------------------
 # Every bundled component ships its license text (AGENTS.md §"Dependencies and licenses"):
 # the keg's own license files, or the standard text where Homebrew installs none (glib,
@@ -156,6 +164,8 @@ for entry in "${LIBS[@]}"; do
   case " ${KEGS[*]-} " in *" $keg "*) continue ;; esac
   KEGS+=("$keg"); copy_licenses "$keg" "${rest%%/*}"
 done
+# The fx2lafw firmware is GPL-2.0-or-later.
+mkdir -p "$LICENSES/fx2lafw"; cp "$LICENSE_TEXTS/GPL-2.0.txt" "$LICENSES/fx2lafw/"
 # Homebrew's libsigrok vendors libserialport (LGPL-3.0-or-later) inside its own keg.
 case " ${LIBS[*]} " in *" libserialport."*) mkdir -p "$LICENSES/libserialport"; cp "$LICENSE_TEXTS/LGPL-3.0.txt" "$LICENSES/libserialport/" ;; esac
 if [ -n "$PYTHON_FRAMEWORK" ]; then
@@ -213,4 +223,4 @@ for entry in "${LIBS[@]}"; do
   sign "$FRAMEWORKS/${entry%%|*}"
 done
 
-echo "Bundled ${#LIBS[@]} libraries${PY_DEST:+, Python $PYTHON_VERSION} and $(ls "$RESOURCES/sigrokdecode/decoders" | wc -l | tr -d ' ') decoders into $(basename "$HELPER")"
+echo "Bundled ${#LIBS[@]} libraries${PY_DEST:+, Python $PYTHON_VERSION}, $(ls "$RESOURCES/sigrok-firmware" | wc -l | tr -d ' ') firmware files and $(ls "$RESOURCES/sigrokdecode/decoders" | wc -l | tr -d ' ') decoders into $(basename "$HELPER")"

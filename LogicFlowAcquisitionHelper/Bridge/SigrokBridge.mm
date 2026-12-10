@@ -317,6 +317,12 @@ static void LFHSigrokDatafeedCallback(const struct sr_dev_inst *sdi, const struc
     if (sr_log_loglevel_set_ptr != NULL) {
         sr_log_loglevel_set_ptr(SR_LOG_INFO);
     }
+    // The fx2lafw firmware ships in the helper; libsigrok otherwise searches only the
+    // Homebrew prefix it was built for. An existing variable wins, for development.
+    NSString *bundledFirmware = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"sigrok-firmware"];
+    if ([NSFileManager.defaultManager fileExistsAtPath:bundledFirmware]) {
+        setenv("SIGROK_FIRMWARE_DIR", bundledFirmware.fileSystemRepresentation, 0);
+    }
     if (sr_init_ptr != NULL) {
         sr_init_ptr(&_context);
     }
