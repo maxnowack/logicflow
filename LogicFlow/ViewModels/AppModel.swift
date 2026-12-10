@@ -47,6 +47,8 @@ final class AppModel: ObservableObject {
     var comparisonReference: CaptureSession?
     /// The comparison being computed; replaced when the alignment or cursor changes again.
     var comparisonTask: Task<Void, Never>?
+    /// Comparisons computed so far; tests check that a cursor drag computes once.
+    var comparisonComputations = 0
     /// Asks the waveform to render itself as a PNG; see `WaveformImageRequest`.
     @Published var waveformImageRequest: WaveformImageRequest?
     /// Decodes the current capture looks like it carries, from `ProtocolDetector`.

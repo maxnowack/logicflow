@@ -85,3 +85,40 @@ final class CaptureComparisonTests: XCTestCase {
         XCTAssertEqual(comparison.difference(before: 0)?.range, 2..<3)
     }
 }
+
+/// Dragging cursor C1 while aligned at it realigns once the cursor rests, not per move.
+final class ComparisonDragTests: XCTestCase {
+    func testCursorDragComputesOnceAfterItRests() async throws {
+        let service = MockAcquisitionService(initialScenario: .readyDevice)
+        let model = await MainActor.run { AppModel(service: service, documentStore: SessionDocumentStore()) }
+        await MainActor.run { model.selectedScenario = .readyDevice }
+        await model.handleLaunch()
+        let reference = try await model.captureForAutomation(durationMilliseconds: 2)
+        _ = try await model.captureForAutomation(durationMilliseconds: 2)
+        await MainActor.run {
+            model.addCursorAtCenter()
+            model.compare(withCaptureID: reference.id)
+        }
+        try await Task.sleep(for: .milliseconds(300))
+        // The reference has no cursor, so only the start alignment exists; give it one.
+        await MainActor.run {
+            var session = reference
+            session.cursorSamples = [100]
+            model.comparisonReference = session
+            model.setComparisonAlignment(.firstCursor)
+        }
+        try await Task.sleep(for: .milliseconds(300))
+        let before = await MainActor.run { model.comparisonComputations }
+
+        for step in 0..<30 {
+            await MainActor.run { model.updateCursor(at: 0, sample: 1_000 + step * 10) }
+            try await Task.sleep(for: .milliseconds(16))
+        }
+        try await Task.sleep(for: .milliseconds(500))
+
+        let after = await MainActor.run { model.comparisonComputations }
+        let shift = await MainActor.run { model.comparison?.shift }
+        XCTAssertEqual(after - before, 1, "one comparison for the whole drag")
+        XCTAssertEqual(shift, 1_290 - 100)
+    }
+}

@@ -65,6 +65,8 @@ extension AppModel {
         setComparisonAlignment(alignments.contains(.trigger) ? .trigger : .start)
     }
 
+    static let comparisonSettleDelay = Duration.milliseconds(150)
+
     var comparisonAlignments: [CaptureComparison.Alignment] {
         guard let current = currentSession, let reference = comparisonReference else { return [] }
         return CaptureComparison.availableAlignments(current: current, reference: reference)
@@ -75,14 +77,22 @@ extension AppModel {
     }
 
     /// Compares off the main actor: a capture can hold 100 million samples.
+    ///
+    /// A cursor being dragged realigns only once it rests for `comparisonSettleDelay`: a
+    /// comparison of 100 million samples takes about 70 ms, and a drag sends ~60 moves a second.
     func updateComparison(alignment: CaptureComparison.Alignment, revealFirst: Bool) {
-        guard let current = currentSession, let reference = comparisonReference else { return }
+        guard comparisonReference != nil else { return }
         comparisonTask?.cancel()
         comparisonTask = Task { [weak self] in
+            if !revealFirst {
+                try? await Task.sleep(for: Self.comparisonSettleDelay)
+            }
+            guard let self, !Task.isCancelled, let current = self.currentSession, let reference = self.comparisonReference else { return }
+            self.comparisonComputations += 1
             let comparison = await Task.detached(priority: .userInitiated) {
                 CaptureComparison(current: current, reference: reference, alignment: alignment)
             }.value
-            guard let self, !Task.isCancelled, self.currentSession?.id == current.id, self.comparisonReference?.id == reference.id else { return }
+            guard !Task.isCancelled, self.currentSession?.id == current.id, self.comparisonReference?.id == reference.id else { return }
             self.comparison = comparison
             guard revealFirst, let comparison else {
                 // A message about the earlier alignment would contradict the bar.
