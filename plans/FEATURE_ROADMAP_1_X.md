@@ -24,6 +24,16 @@ candidates are ranked by default address so wide-range parts (PCA9685)
 do not crowd out the typical ones; SPI flash commands are named only on a
 bus identified by its JEDEC ID answer.
 
+Phase 3 done 2026-12-10: protocol detection with a suggestion bar and
+timing checks in a "Timing" lane, the inspector and the transaction list.
+Checked in the demo app: all four suggestions, one-click I2C and SPI
+decodes, device names (phase 2). Deviations: the off-spec signals that
+raise each timing warning are hand-built in `TimingCheckTests`, not a
+demo variant — a demo switch would be product surface for a test; the
+warnings' inspector section was therefore not seen in the app, since the
+demo signal is on spec. I2C limits are the mode ceilings (400 kHz,
+1 MHz): the intended mode is not knowable from the bus.
+
 ## Problem
 
 LogicFlow 1.0.0 captures and decodes, but the user still does the

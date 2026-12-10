@@ -18,3 +18,10 @@ Demo build, one completed capture, channels still named D0–D7.
 6. Decoded data panel: select a row. **Expect:** the waveform shows it with the decoder lanes in view.
 7. ⌘Z. **Expect:** the last decode and its renames are undone.
 8. Select a protocol with a required signal, set it to a channel that carries nothing it can decode, press Decode. **Expect:** no events or an alert that explains the fix; Capture stays available.
+
+## Detection and timing
+
+1. Capture in the demo. **Expect:** the bar under the capture strip offers "UART 115,200 baud on D0", "I²C 100 kHz on D1/D2", "SPI 1 MHz mode 0 on D3–D6" and "PWM 10 kHz, 30 % on D7" (number separators follow the system locale).
+2. Click the I²C suggestion. **Expect:** I2C decodes on D1/D2 (renamed SCL/SDA), the suggestion disappears, the others stay.
+3. Click the SPI suggestion. **Expect:** SPI decodes with CS#; its "Timing" lane shows "SCK 1 MHz"; no timing warning (the demo is on spec), and "SCK 1 MHz" is not a row in the decoded data.
+4. × on the bar. **Expect:** the bar hides for this capture.

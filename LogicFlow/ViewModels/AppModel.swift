@@ -31,8 +31,16 @@ final class AppModel: ObservableObject {
     }
     @Published private(set) var connectedDevice: DeviceSummary?
     @Published private(set) var currentSession: CaptureSession? {
-        didSet { syncCurrentSessionIntoHistory() }
+        didSet {
+            syncCurrentSessionIntoHistory()
+            if oldValue?.id != currentSession?.id { refreshProtocolSuggestions() }
+        }
     }
+    /// Decodes the current capture looks like it carries, from `ProtocolDetector`.
+    @Published var protocolSuggestions: [ProtocolSuggestion] = []
+    /// Sessions whose suggestions the user dismissed.
+    @Published var dismissedSuggestionSessionIDs: Set<UUID> = []
+    var protocolDetectionTask: Task<Void, Never>?
     @Published private(set) var helperDiagnostics = HelperDiagnostics(protocolVersion: 1, backendName: "Loading", firmwareSearchPaths: [], buildDescription: "")
     @Published private(set) var diagnostics: [DiagnosticsEntry] = []
     @Published private(set) var recentSessions: [URL] = []
@@ -895,10 +903,16 @@ final class AppModel: ObservableObject {
             let request = DecodeRequest(session: session, configuration: config, descriptor: descriptor)
             let result = try await service.decode(session: session, request: request)
             let annotations = result.annotations
+            let samples = session.samples, rate = session.sampleRateHz, labels = session.channelLabels
+            let timing = await Task.detached(priority: .userInitiated) {
+                TimingCheck.annotations(for: config, displayName: descriptor.displayName, samples: samples,
+                                        sampleRateHz: rate, channelLabels: labels)
+            }.value
             guard var updatedSession = currentSession, updatedSession.id == session.id else { return }
             registerSessionUndo("Decode \(descriptor.displayName)")
             updatedSession.annotations.removeAll { $0.decoderID == config.decoderID }
             updatedSession.annotations.append(contentsOf: annotations)
+            updatedSession.annotations.append(contentsOf: timing)
             updatedSession.annotations.sort { $0.startSample < $1.startSample }
             updatedSession.activeDecoders.removeAll { $0.decoderID == config.decoderID }
             updatedSession.activeDecoders.append(config)
@@ -922,9 +936,11 @@ final class AppModel: ObservableObject {
                     focus(on: first)
                 }
                 let count = annotations.count.formatted()
+                let warnings = timing.filter { $0.classID == TimingCheck.warningClassID }.count
+                let warningText = warnings == 0 ? "" : ", \(warnings) timing warning\(warnings == 1 ? "" : "s")"
                 showStatusMessage(result.truncated
                     ? "\(descriptor.displayName): stopped after \(count) events; select a shorter capture to decode the rest"
-                    : "\(descriptor.displayName): \(count) event\(annotations.count == 1 ? "" : "s") decoded")
+                    : "\(descriptor.displayName): \(count) event\(annotations.count == 1 ? "" : "s") decoded\(warningText)")
             }
             log(category: "decode", message: "Ran decoder \(config.decoderID) with \(annotations.count) annotations, truncated=\(result.truncated)")
         } catch {
@@ -985,6 +1001,7 @@ final class AppModel: ObservableObject {
         currentSession = session
         trimHistory()
         zoomToFit()
+        refreshProtocolSuggestions()
     }
 
     private func validateConfiguration() -> Bool {
@@ -1032,7 +1049,7 @@ final class AppModel: ObservableObject {
         log(category: "state", message: "Transitioned to \(state.rawValue)")
     }
 
-    private func log(category: String, message: String) {
+    func log(category: String, message: String) {
         diagnostics.insert(DiagnosticsEntry(timestamp: Date(), category: category, message: message), at: 0)
         diagnostics = Array(diagnostics.prefix(200))
         logger.notice("[\(category, privacy: .public)] \(message, privacy: .public)")

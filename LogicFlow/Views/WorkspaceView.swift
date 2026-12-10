@@ -8,6 +8,11 @@ struct WorkspaceView: View {
         VStack(spacing: 0) {
             CaptureStrip(model: model)
 
+            let suggestions = model.visibleProtocolSuggestions
+            if !suggestions.isEmpty {
+                ProtocolSuggestionBar(model: model, suggestions: suggestions)
+            }
+
             if let session = model.currentSession, !session.samples.isEmpty {
                 waveformWorkspace(session: session)
             } else {
@@ -36,6 +41,54 @@ struct WorkspaceView: View {
             }
         }
         .background(Color(nsColor: .windowBackgroundColor))
+    }
+}
+
+// MARK: - Protocol suggestions
+
+/// After a capture: the protocols the signals look like, one click each to decode.
+private struct ProtocolSuggestionBar: View {
+    @ObservedObject var model: AppModel
+    let suggestions: [ProtocolSuggestion]
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "wand.and.stars")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Text("Looks like")
+                .foregroundStyle(.secondary)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(suggestions) { suggestion in
+                        Button {
+                            Task { await model.applySuggestion(suggestion) }
+                        } label: {
+                            Label(suggestion.title, systemImage: "play.fill")
+                                .labelStyle(.titleAndIcon)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(model.isDecoding)
+                        .help("Decode \(suggestion.title)")
+                        .accessibilityLabel("Decode \(suggestion.title)")
+                    }
+                }
+            }
+            Button {
+                model.dismissProtocolSuggestions()
+            } label: {
+                Image(systemName: "xmark")
+            }
+            .buttonStyle(.borderless)
+            .help("Hide suggestions for this capture")
+            .accessibilityLabel("Hide protocol suggestions")
+        }
+        .font(.callout)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .background(.bar)
+        .overlay(alignment: .bottom) { Divider() }
     }
 }
 

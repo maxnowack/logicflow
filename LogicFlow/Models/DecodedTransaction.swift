@@ -89,7 +89,8 @@ nonisolated enum TransactionBuilder {
         options: [String: [String: DecoderOptionValue]] = [:]
     ) -> [DecodedTransaction] {
         var drafts: [Draft] = []
-        let byDecoder = Dictionary(grouping: annotations, by: \.decoderID)
+        // Timing measurements belong in their lane; only timing warnings are listed.
+        let byDecoder = Dictionary(grouping: annotations.filter { $0.classID != TimingCheck.infoClassID }, by: \.decoderID)
         for (decoderID, events) in byDecoder {
             let name = decoderNames[decoderID] ?? decoderID.uppercased()
             let sorted = events.sorted { ($0.startSample, $0.endSample) < ($1.startSample, $1.endSample) }
@@ -214,7 +215,8 @@ nonisolated enum TransactionBuilder {
                 result.append(draft)
             }
         }
-        let shown: Set<String> = ["rx-parity-err", "tx-parity-err", "rx-warnings", "tx-warnings", "rx-break", "tx-break", "rx-packet", "tx-packet"]
+        let shown: Set<String> = ["rx-parity-err", "tx-parity-err", "rx-warnings", "tx-warnings", "rx-break", "tx-break", "rx-packet", "tx-packet",
+                                    TimingCheck.warningClassID]
         result += events.filter { shown.contains($0.classID ?? "") }.map { Draft.event($0, protocolName: name) }
         return result
     }

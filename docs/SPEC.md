@@ -90,6 +90,21 @@ exposing sigrok's internals (ADR 0004).
   shorter capture to decode the rest.
 - A decoder that cannot run on the mapping is a usage error: it explains
   the fix and never blocks capturing.
+- After a capture, a bar under the capture strip suggests decodes the
+  signals look like ("UART 115,200 baud on D0", "I²C 100 kHz on D1/D2",
+  "SPI 1 MHz mode 0 on D3–D6", "PWM 10 kHz, 30 % on D7"); one click
+  decodes with the detected channels and settings (UART baud rate snapped
+  to a standard rate within 4 %, SPI mode and CS# polarity). Detection
+  reads the first 4 million samples, never decodes on its own, offers
+  nothing for quiet channels, and drops a suggestion once that protocol is
+  decoded; × hides the bar for this capture.
+- Every decode is checked against its timing, measured from the samples:
+  an I2C clock faster than Fast-mode (400 kHz) or Fast-mode Plus (1 MHz),
+  a UART bit time more than 2.5 % off the configured baud rate, and
+  glitches shorter than half a bit on any mapped line are warnings; the
+  SPI clock rate is shown as a measurement. Both appear in a "Timing" lane
+  of the decoder; warnings are also listed in the inspector (click to
+  show) and as rows in the decoded data, and the status line counts them.
 - Verified by: `e2e/decoding.md`.
 
 ### Decoded data

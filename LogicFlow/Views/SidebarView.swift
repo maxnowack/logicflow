@@ -49,6 +49,24 @@ struct SidebarView: View {
                     }
                     .buttonStyle(.link)
                 }
+
+                let warnings = model.timingWarnings
+                if !warnings.isEmpty {
+                    Section("Timing Warnings") {
+                        ForEach(warnings.prefix(20)) { warning in
+                            Button {
+                                model.focus(on: warning)
+                            } label: {
+                                Label(warning.title, systemImage: "exclamationmark.triangle.fill")
+                                    .symbolRenderingMode(.multicolor)
+                                    .lineLimit(3)
+                                    .multilineTextAlignment(.leading)
+                            }
+                            .buttonStyle(.plain)
+                            .help("Show in the waveform")
+                        }
+                    }
+                }
             }
 
             if let export = model.lastExportResult {

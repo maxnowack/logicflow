@@ -93,7 +93,15 @@ No custom animation. Zoom and pan follow the input directly.
   trigger marker, measurements. Accessibility children per channel (with
   frequency or level), cursor and decoder event.
 - **Inspector** — sections Analyzer, This Capture (with save state), Captures,
-  Decoded Events, Last Export, Demo scenario (demo build only).
+  Decoded Data (count, show/hide), Timing Warnings (warning symbol and text,
+  click to show), Last Export, Demo scenario (demo build only).
+- **Protocol suggestion bar** — under the capture strip: "Looks like", one
+  small bordered button per suggestion (play symbol and title, accessibility
+  label "Decode <title>"), × to hide; disabled while decoding.
+- **Decoded data panel** — under the waveform in a split view: segmented
+  Transactions / Terminal, Hex toggle, search field with "n of m" and
+  previous/next, export, close. Table columns Time, Protocol, Operation,
+  Address, Data (search hits bold in the accent color), Device, Status.
 - **Decoder setup sheet** — protocol picker, one channel picker per role,
   Decode / Cancel.
 - **Error alert** — title, explanation, primary recovery action, *Not Now*,
