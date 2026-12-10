@@ -167,6 +167,13 @@ struct DecodedDataPanel: View {
                         .truncationMode(.tail)
                         .help(transaction.data)
                 }
+                TableColumn("Device") { transaction in
+                    Text(transaction.device ?? "")
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .help(transaction.device ?? "")
+                }
+                .width(min: 80, ideal: 220)
                 TableColumn("Status") { transaction in
                     if transaction.acknowledged == false {
                         Label("NACK", systemImage: "exclamationmark.triangle.fill")

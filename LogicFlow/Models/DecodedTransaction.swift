@@ -27,6 +27,8 @@ nonisolated struct DecodedTransaction: Identifiable, Equatable, Sendable {
     let text: String?
     /// The first decoder event of the transaction, to jump to.
     let firstAnnotationID: UUID
+    /// The chip behind the transaction, from `DeviceCatalog`, e.g. "SSD1306 OLED display".
+    var device: String? = nil
 
     var data: String {
         if let text { return text }
@@ -359,6 +361,7 @@ nonisolated struct TransactionQuery: Equatable, Sendable {
             ? String(decoding: transaction.bytes, as: UTF8.self).lowercased()
             : transaction.summary.lowercased()
         return haystack.contains(needle) || transaction.summary.lowercased().contains(needle)
+            || transaction.device?.lowercased().contains(needle) == true
     }
 
     private static func contains(_ haystack: [UInt8], _ needle: [UInt8]) -> Bool {

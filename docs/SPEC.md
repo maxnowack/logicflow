@@ -107,8 +107,16 @@ exposing sigrok's internals (ADR 0004).
   an address (`3C` or `addr:0x48`), or text (`Hello`, or `"3C"` for the
   literal text). ⌘G and ⇧⌘G step through the hits, which are outlined in
   the decoder lanes; the field says "n of m".
+- A **Device** column names the chip: an I2C address by the parts whose
+  default address it is ("SSD1306 / SH1106 OLED display?" — a question
+  mark when several fit; a part that only can be strapped there, like a
+  PCA9685, only when nothing more typical fits), with the register a write
+  selects when every candidate names it alike; an SPI bus whose "Read
+  JEDEC ID" is answered by a known manufacturer counts as flash ("Winbond
+  W25Q128"), and only then are its commands named. Unknown addresses stay
+  unnamed. Search matches device names too.
 - The transactions export as CSV (time in seconds, protocol, operation,
-  address, data, response, acknowledged).
+  address, data, response, acknowledged, device).
 - Sessions saved by 1.0 have no annotation classes; their events list one
   row each.
 - Verified by: `e2e/decoded-data.md`.

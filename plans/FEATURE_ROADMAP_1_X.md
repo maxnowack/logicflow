@@ -16,6 +16,14 @@ the CSV export and hiding the panel (`e2e/decoded-data.md` steps 6–8);
 they run with the end-to-end pass before the release. Deviation: the demo
 shows one UART transaction per line (four lines), not one in total.
 
+Phase 2 done 2026-12-10 (unit-tested; checked in the app together with
+phase 3): device names for 47 I2C parts and 10 flash manufacturers.
+Deviations: the table is Swift source (`DeviceCatalog`), not a JSON
+resource — no bundle resource to load in the package and the app alike;
+candidates are ranked by default address so wide-range parts (PCA9685)
+do not crowd out the typical ones; SPI flash commands are named only on a
+bus identified by its JEDEC ID answer.
+
 ## Problem
 
 LogicFlow 1.0.0 captures and decodes, but the user still does the

@@ -30,7 +30,9 @@ extension AppModel {
         if let cache = transactionCache, cache.key == key { return cache.transactions }
         let names = Dictionary(availableDecoders.map { ($0.id, $0.displayName) }, uniquingKeysWith: { first, _ in first })
         let options = Dictionary(session.activeDecoders.map { ($0.decoderID, $0.options ?? [:]) }, uniquingKeysWith: { _, last in last })
-        let transactions = TransactionBuilder.transactions(from: session.annotations, decoderNames: names, options: options)
+        let transactions = DeviceCatalog.annotate(
+            TransactionBuilder.transactions(from: session.annotations, decoderNames: names, options: options)
+        )
         transactionCache = (key, transactions)
         return transactions
     }
@@ -95,7 +97,7 @@ extension AppModel {
                 : value
         }
         let rate = Double(max(sampleRateHz, 1))
-        var lines = ["start_s,end_s,protocol,operation,address,data,response,acknowledged"]
+        var lines = ["start_s,end_s,protocol,operation,address,data,response,acknowledged,device"]
         for transaction in transactions {
             let data = transaction.text ?? (transaction.direction == .receive || transaction.direction == .transmit
                 ? DecodedTransaction.escapedText(transaction.bytes)
@@ -108,7 +110,8 @@ extension AppModel {
                 transaction.addressText,
                 field(data),
                 DecodedTransaction.hex(transaction.responseBytes),
-                transaction.acknowledged.map { $0 ? "yes" : "no" } ?? ""
+                transaction.acknowledged.map { $0 ? "yes" : "no" } ?? "",
+                field(transaction.device ?? "")
             ].joined(separator: ","))
         }
         return lines.joined(separator: "\n") + "\n"
