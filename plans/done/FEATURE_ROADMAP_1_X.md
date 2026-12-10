@@ -2,7 +2,9 @@
 
 ## Status
 
-In progress since 2026-12-10: phase 1. The maintainer asked for all
+Implemented 2026-12-10 and released as LogicFlow 1.1.0 (tag `v1.1.0`):
+all seven phases. Open checks are the end-to-end steps listed per phase
+below as not driven, and everything on hardware. Started 2026-12-10. The maintainer asked for all
 thirteen features proposed after the 1.0.0 release and confirmed this plan
 and its order. Decisions (2026-12-10): the cask lives in an own tap
 `maxnowack/homebrew-tap`; one release at the end of all phases, not one
@@ -69,6 +71,18 @@ Finder (qlmanage's preview path crashes in ExtensionFoundation before the
 extension runs) and a shortcut run in the Shortcuts app —
 `e2e/mac-integration.md` steps 2 and 4–7. Deviation: files over 64 MB are
 not previewed.
+
+Phase 7 done 2026-12-10: Sparkle 2.10 (ADR 0011) with an EdDSA-signed
+appcast attached to each release, "Check for Updates…" in Release builds,
+the tap `maxnowack/homebrew-tap` with `Casks/logicflow.rb` and
+`scripts/update-homebrew-cask.sh`, both steps in `docs/RELEASE.md`. 1.1.0
+built, notarized (accepted), stapled and published with its appcast; the
+live feed URL serves 1.1.0; the cask passes `brew style`, `brew audit
+--online` and `brew fetch` (checksum). Deviations: Homebrew 7 loads a
+third-party cask only after `brew trust maxnowack/tap`, now in the README.
+Not checked: an installed build offering and installing the update (1.0
+has no updater; the first real test is 1.1 → 1.1.1, `e2e/mac-integration.md`
+step 8) and a cask install into /Applications (step 9).
 
 ## Problem
 

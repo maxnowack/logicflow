@@ -210,8 +210,8 @@ exposing sigrok's internals (ADR 0004).
 - **Updates:** LogicFlow ▸ Check for Updates… (release builds only).
   Sparkle asks on the second launch whether to check automatically, then
   offers new versions with their notes and installs them on request.
-  Homebrew: `brew install --cask maxnowack/tap/logicflow`; the cask leaves
-  updates to the app.
+  Homebrew: `brew trust maxnowack/tap`, then `brew install --cask
+  maxnowack/tap/logicflow`; the cask leaves updates to the app.
 - Verified by: `e2e/mac-integration.md`.
 
 ## Known limitations

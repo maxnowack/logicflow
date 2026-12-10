@@ -84,7 +84,11 @@ Device access is handled by [libsigrok](https://sigrok.org/wiki/Libsigrok), the 
 
 ## Getting started
 
-**Download:** get `LogicFlow-<version>.dmg` from the [latest release](https://github.com/maxnowack/logicflow/releases/latest), open it and drag LogicFlow to Applications. It is signed and notarized, and libsigrok, the protocol decoders and the analyzer firmware are inside — nothing else to install. Or use Homebrew:
+**Download:** get `LogicFlow-<version>.dmg` from the [latest release](https://github.com/maxnowack/logicflow/releases/latest), open it and drag LogicFlow to Applications. It is signed and notarized, and libsigrok, the protocol decoders and the analyzer firmware are inside — nothing else to install. Or use Homebrew (it asks you to trust a tap outside its own repositories once):
+
+```bash
+brew trust maxnowack/tap
+```
 
 ```bash
 brew install --cask maxnowack/tap/logicflow

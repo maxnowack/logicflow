@@ -20,4 +20,4 @@ its extensions. A saved session (⌘S after a capture) in a Finder window.
 ## Updates (release build only)
 
 8. Install the previous release, then LogicFlow ▸ Check for Updates…. **Expect:** Sparkle offers the new version with its notes; Install and Relaunch replaces the app and opens the new version (About shows it).
-9. `brew install --cask maxnowack/tap/logicflow` on a Mac without LogicFlow. **Expect:** the notarized app in /Applications opens without a Gatekeeper warning.
+9. `brew trust maxnowack/tap`, then `brew install --cask maxnowack/tap/logicflow` on a Mac without LogicFlow. **Expect:** the notarized app in /Applications opens without a Gatekeeper warning.

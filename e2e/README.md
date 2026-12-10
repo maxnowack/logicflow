@@ -22,4 +22,5 @@ and the **LogicFlow** build. Rules for plans:
 
 | Date | Build | Plans | Result |
 | --- | --- | --- | --- |
+| 2026-12-10 | Demo, `05fe834` | decoded-data 1–5, decoding (suggestions, stacking, stopping on decoded data 1–2), sessions-and-export 8–9, mac-integration 1 (via the Quick Look server) | pass; not driven: decoded-data 6–8, sessions-and-export 10 (the automation may not touch the pasteboard or see save panels), mac-integration 2–9 (Finder space bar, Shortcuts app, Spotlight, update and cask install) |
 | 2026-12-10 | Demo, `c063533` | capture, decoding, sessions-and-export (quit confirmation, history), analyzer-states (ready, Help menu) | pass; context menu, cursor drag and undo not driven (no background right-click or drag) |
