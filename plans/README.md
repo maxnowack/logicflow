@@ -59,8 +59,7 @@ small enough not to lose the thread.>
 ## Risks
 
 <What could go wrong while this is built or once it ships, and what
-mitigates it. Where the dossier is maintained, each row this plan adds to
-or removes from its risk register (`docs/DOSSIER.md` §10).>
+mitigates it.>
 
 ## Open questions
 

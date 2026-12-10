@@ -45,9 +45,7 @@ changes are additive.)*
 
 1. Every end-to-end test plan in `e2e/` executed, outcomes recorded; the
    hardware-blocked items executed on a real FX2 analyzer.
-2. The dossier verification pass done, `Last verified` lines updated —
-   where the dossier is maintained (`docs/adr/0001-technical-dossier.md`).
-3. The changelog written or generated, and read.
-4. The version bumped per the rules above.
-5. The rollback procedure confirmed to apply to this release.
-6. A session file saved by the previous release opens in this one.
+2. The changelog written or generated, and read.
+3. The version bumped per the rules above.
+4. The rollback procedure confirmed to apply to this release.
+5. A session file saved by the previous release opens in this one.

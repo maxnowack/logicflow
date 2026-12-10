@@ -145,7 +145,6 @@ the reader cannot tell which one is current.
 | `docs/ARCHITECTURE.md` | System components, communication paths, API and channel contracts, data and sync formats, auth model |
 | `docs/DESIGN.md` | The visual appearance: tokens, the component vocabulary, the states and accessibility contract of every component — decided before the first screen |
 | `docs/RELEASE.md` | How a version is named, released and rolled back, per unit; the release checklist |
-| `docs/DOSSIER.md` | The technical due-diligence and certification view: the index of evidence, its owners, and when each section was last verified — *only if `docs/adr/0001-technical-dossier.md` decided for it* |
 | `docs/ARCHITECTURE_PRINCIPLES.md` | The technology-independent architectural rules |
 | `docs/RULE_WRITING.md` | How a rule is phrased, where it lives, and the shape of an area file |
 | `docs/PROCESSES.md`, `docs/VERIFICATION.md`, `docs/COMMITS.md` | The situational working rules: what is started or connected to, how a change is verified, how a commit is made — read at the moment this file names |
@@ -154,13 +153,8 @@ the reader cannot tell which one is current.
 
 LogicFlow is a desktop app with no server component, so it keeps no
 horizontal-scaling register; a later service would add one in the change
-set that introduces it. Whether `docs/DOSSIER.md` is kept is decided by
-`docs/adr/0001-technical-dossier.md`.
-
-**(MUST)** Where the dossier is maintained, it is a living document like
-every other: a change that alters something a section covers updates the
-section in the same change set, and every release includes its verification
-pass (`docs/DOSSIER.md` §"How it works").
+set that introduces it. It keeps no technical dossier either
+(`docs/adr/0001-no-technical-dossier.md`).
 
 ## Plan and ADR rules
 
@@ -464,8 +458,8 @@ says which lines did not apply and why.
 4. Every generated artifact whose source changed was regenerated, and its
    test passes.
 5. Every living document that owns something the change altered was updated
-   — `docs/ARCHITECTURE.md`, `docs/SPEC.md`, `docs/DESIGN.md`, the dossier
-   section, the release document, this file or an area file.
+   — `docs/ARCHITECTURE.md`, `docs/SPEC.md`, `docs/DESIGN.md`, the release
+   document, this file or an area file.
 6. Every architecture decision the change contains has its ADR.
 7. The plan's `## Status` section states what is now true; a plan that is
    complete was moved to `plans/done/` with every reference rewritten.
