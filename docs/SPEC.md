@@ -1,0 +1,124 @@
+# Specification
+
+This document owns what the product does: its features, rules, flows and
+acceptance criteria. It describes behaviour the user can observe; how that
+behaviour is built lives in `docs/ARCHITECTURE.md`, and why it was decided
+lives in `docs/adr/`.
+
+LogicFlow is a native macOS app for 24 MHz / 8-channel logic analyzers
+based on the Cypress CY7C68013A (FX2) running fx2lafw. It covers one job:
+plug the analyzer in, capture, read the signal, decode the bus — without
+exposing sigrok's internals (ADR 0004).
+
+## Vocabulary
+
+- **Analyzer** — the USB logic analyzer. Not "device", "instance" or "driver" in the UI.
+- **Capture** — one recording of all channels, started by the user. Not "session" in the UI.
+- **Session file** — a capture saved to disk (`.logicflowsession`).
+- **Channel** — one digital input, D0–D7; the user can rename it.
+- **Sample rate** — samples per second, 1–24 MHz.
+- **Duration** — how long a capture records, in milliseconds.
+- **Trigger** — the condition that starts recording: immediately, or a rising or falling edge on one channel.
+- **Cursor** — a vertical marker the user places at a time.
+- **Selection** — a time range dragged in the waveform.
+- **Decoder** — turns channels into protocol events (I2C, SPI, UART); its result is a **decoder lane** of **events**.
+- **Inspector** — the right-hand panel with analyzer, capture and history details.
+- **Demo mode** — the `LogicFlow Demo` build that simulates analyzer states and signals.
+
+## Features
+
+### Analyzer connection and preparation
+
+- On launch and on *Reconnect* (⌘R) the app looks for an analyzer. A board
+  in bare FX2 state gets fx2lafw uploaded and is waited for while it
+  re-enumerates (up to a timeout).
+- The status always says what is happening and what the user can do:
+  *Looking for analyzer*, *Analyzer restarting*, *Ready to capture*,
+  *No analyzer connected*, *Analyzer needs attention*.
+- **Acceptance:** with no analyzer the empty state offers Reconnect and
+  Open Session; a firmware failure or re-enumeration timeout ends in a
+  recoverable error whose primary button reconnects.
+- Verified by: `e2e/analyzer-states.md` (hardware path: hardware-blocked).
+
+### Capture
+
+- Settings in the capture strip: sample rate, duration in ms (with the
+  resulting sample count and memory shown), start trigger and its channel.
+- The duration is clamped to at most 100 million samples; the hint shows
+  the maximum for the chosen rate.
+- *Capture* (⌘K) starts, *Stop* (⌘.) ends early and keeps what was
+  recorded. With an edge trigger the status shows *Waiting for trigger*
+  until it fires; 10 % of the capture is before the trigger.
+- A capture is named `Capture yyyy-MM-dd HH.mm.ss`; channel names carry
+  over from the previous capture.
+- A disconnect during capture keeps the partial samples and reports a
+  recoverable error.
+- **Acceptance:** an immediate capture shows no trigger marker; an edge
+  capture shows the TRG marker on a real edge of the trigger channel.
+- Verified by: `e2e/capture.md`.
+
+### Waveform
+
+- Pan, zoom, zoom to fit (⌘0), zoom to selection (⇧⌘0).
+- Zoomed out, every transition in a pixel column is drawn; no glitch is
+  hidden and no edge is invented.
+- Selected channel: frequency and duty cycle over the visible range, or
+  *Zoom in to measure* when the range is too large.
+- Cursors (⌥⌘C or context menu) snap to edges of the selected channel
+  (⌥ places them freely); labels show Δt and 1/Δt. A selection shows its
+  Δt and frequency.
+- Context menu: add/remove cursor, zoom to selection, clear selection,
+  zoom to fit, rename channel. Cursor, rename and decode are undoable.
+- **Acceptance:** zoomed-out rendering matches a brute-force reference
+  (`SampleActivityIndexTests`).
+- Verified by: `e2e/waveform.md`.
+
+### Decoding
+
+- *Decode…* (⇧⌘D) opens a sheet: protocol (I2C, SPI, UART) and one
+  channel per signal role, prefilled by name match or default.
+- Channels still called D0…D7 are renamed to their role (SCL, SDA, …).
+- Events appear in a decoder lane under the channels and as a clickable
+  list in the inspector; the view jumps to the first event.
+- A decoder that cannot run on the mapping is a usage error: it explains
+  the fix and never blocks capturing.
+- Verified by: `e2e/decoding.md`.
+
+### Capture history, saving and quitting
+
+- The last 8 captures stay in memory (budget 50 million samples; saved
+  captures are evicted first). Previous/next: ⌘[ / ⌘].
+- Unsaved captures are marked *Not saved* in the window subtitle and the
+  inspector. ⌘S saves in place once a file exists, ⇧⌘S saves as.
+- Quitting with unsaved captures asks: Save…, Cancel, Quit Without Saving.
+- Open (⌘O) and Open Recent reopen session files; a missing file is a
+  friendly error.
+- Verified by: `e2e/sessions-and-export.md`.
+
+### Export
+
+- *Export…* (⇧⌘E) with format choice (CSV or RAW) in the save panel; on
+  success a status message offers *Show in Finder*.
+- Formats: `docs/ARCHITECTURE.md` §"Export".
+- Verified by: `e2e/sessions-and-export.md`.
+
+### Diagnostics
+
+- Help ▸ Copy Diagnostics and *Copy Details* in every error alert copy
+  state timeline, helper and bridge status and firmware search paths.
+- Verified by: `e2e/analyzer-states.md`.
+
+## Known limitations
+
+- **Decoding is simulated.** I2C, SPI and UART events come from the
+  helper's mock engine; the `libsigrokdecode` path is not wired yet.
+- **Not verified on hardware:** analyzer detection, firmware upload,
+  edge trigger through libsigrok, capture accuracy and throughput, hotplug
+  recovery.
+- The bundled firmware file is a placeholder that validates bundling and
+  lookup; the real fx2lafw firmware comes with the libsigrok installation.
+- Session files are plain JSON, not a documented package format.
+- Export supports CSV and RAW only.
+- The demo scenario picker affects the in-app mock only, not the helper.
+- The waveform renderer has no snapshot or golden-image tests.
+- A full VoiceOver audit has not been done.

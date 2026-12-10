@@ -1,0 +1,141 @@
+# Architecture
+
+This document owns the system's components, the communication paths between
+them, the API and channel contracts, the data and sync formats, and the auth
+model. It describes what *is*; why it is that way lives in `docs/adr/`, and
+the rules it must keep to live in `docs/ARCHITECTURE_PRINCIPLES.md`.
+
+## Components
+
+LogicFlow ships as one macOS app bundle with two processes.
+
+### App (`LogicFlow/`)
+
+SwiftUI shell with an AppKit waveform renderer.
+
+- **Owns:** the app state machine (`AppModel`, `LogicFlowAppState`), the
+  capture history in memory, session files, the waveform view, user-facing
+  copy and error recovery.
+- **Must never own:** USB access, libsigrok calls, firmware upload. A
+  driver fault must not take the UI down (ADR 0003).
+- **Layers:** `Models` (value types: device, capture, trigger, session,
+  decoder, export, errors; `SampleActivityIndex` for exact zoomed-out
+  rendering), `Services` (`AcquisitionServing` and its implementations,
+  `SessionDocumentStore`, `ExportService`, `DemoCaptureFactory`),
+  `ViewModels` (`AppModel`), `Views` (window, capture strip, channel list,
+  inspector, decoder setup, `WaveformSurface`).
+- **Depends on:** the helper, through `AcquisitionServing`.
+
+`AcquisitionServing` has three implementations:
+
+| Implementation | Used by | Purpose |
+| --- | --- | --- |
+| `XPCAcquisitionService` | `LogicFlow` scheme | Talks to the helper |
+| `MockAcquisitionService` | tests, demo | In-process simulation of every device scenario |
+| `CompositeAcquisitionService` | `LogicFlow Demo` scheme | XPC first, mock as fallback |
+
+### Acquisition helper (`LogicFlowAcquisitionHelper/`)
+
+An XPC service embedded in the app bundle under `Contents/XPCServices`.
+
+- **Owns:** device discovery, firmware preparation, the libsigrok session,
+  the trigger, streaming samples, protocol decoding, export of captured
+  data.
+- **Bridge:** `Bridge/SigrokBridge.mm` loads `libsigrok` and
+  `libsigrokdecode` at runtime with `dlopen` (bundled copies in the
+  helper's `Contents/Frameworks` first, then Homebrew paths) and exposes an
+  Objective-C API to `HelperService`.
+- **Mock engine:** `HelperMockEngine` produces the same events without a
+  device; the demo build and a missing libsigrok fall back to it.
+- **Decoding:** currently answered by `HelperMockEngine`; the
+  `libsigrokdecode` path is loaded but not wired to `runDecoder` yet
+  (`docs/SPEC.md` §"Known limitations").
+
+### Core package (`Package.swift`)
+
+`LogicFlowCore` compiles `Models`, `Services` (without `Services/XPC`),
+`Support` and `ViewModels` as a SwiftPM library, so the logic is tested
+with `swift test` without Xcode or a device. It is not shipped.
+
+## Communication paths
+
+### App → helper (XPC)
+
+- **Transport:** `NSXPCConnection` to the embedded service; the app opens
+  the connection, the helper never calls back.
+- **Streaming:** the app polls `pollCaptureEvents(sessionID:)`; the helper
+  buffers events (progress, sample chunks, trigger observed, completion,
+  failure) between polls.
+- **Reconnect:** an interrupted or invalidated connection is reported as a
+  recoverable error; the user's *Reconnect* (⌘R) creates a new connection
+  and rescans.
+
+### Helper → device (USB)
+
+libsigrok's `fx2lafw` driver over libusb. Firmware is uploaded by the
+driver when the board enumerates as a bare FX2; the device re-enumerates
+afterwards.
+
+## Contracts
+
+### XPC protocol
+
+`AcquisitionXPCProtocol` (identical copies in app and helper): diagnostics,
+`scanDevices`, `connect`, `prepareDevice`, `disconnect`, `startCapture`,
+`pollCaptureEvents`, `stopCapture`, `cancelCapture`,
+`listAvailableDecoders`, `runDecoder`, `exportCapture`, `loadDemoCapture`,
+`getBridgeStatus`. Every payload is a `Codable` model encoded as JSON by
+`XPCPayloadCodec`. Fields are added, never renamed or removed; a new field
+is optional or has a decoding default (`AGENTS.md` §"The app–helper
+contract").
+
+### Capture configuration
+
+`CaptureConfiguration`: sample rate (MHz), channel count, capture limit
+(duration in ms or sample count) and `TriggerConfiguration` (immediate,
+rising or falling edge on one channel). The app clamps it before sending
+(`clampedForCapture`: at most 100 million samples). The helper maps an edge
+trigger to `sr_trigger_*` with a 10 % pre-trigger capture ratio.
+
+### Session file
+
+`.logicflowsession` (UTType conforming to JSON): a `CaptureSession` with
+title, source, configuration, trigger, trigger sample index, samples
+(`[UInt16]`, one bit per channel), channel labels, cursors and decoder
+annotations. Written and read only by `SessionDocumentStore`. Changes are
+additive (`AGENTS.md` §"Persistence").
+
+### Export
+
+- **CSV:** header `sample,time_seconds,value_hex`, then one row per sample
+  with the channel bits as one hex value (bit *n* = channel D*n*).
+- **RAW:** the sample bytes, one or two bytes per sample depending on the
+  channel count.
+
+## Trust boundaries
+
+### USB device → helper
+
+The device is untrusted hardware. Only the helper talks to it; a crash or
+hang there ends the helper process, and the app reports a recoverable
+error.
+
+### Files → app
+
+Session files the user opens are decoded with `Codable`; a malformed or
+inconsistent file is a user-presentable error, never a crash.
+
+## Auth
+
+None. The app runs locally for the logged-in user; the helper is reachable
+only from its own app bundle. No network access.
+
+## Data
+
+Captured samples, channel names, cursors and annotations — no personal
+data. Nothing leaves the machine except files the user saves or exports.
+Logs use `os.Logger` and never contain sample payloads.
+
+## Deployment shape
+
+A single desktop app; one helper process per running app instance.

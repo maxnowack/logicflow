@@ -1,4 +1,9 @@
 # Native macOS Frontend for FX2LAFW Logic Analyzer
+
+## Status
+
+Largely implemented as of 2026-12-10; hardware validation outstanding. The app shell, state machine, XPC helper with a dynamic libsigrok bridge, waveform workspace, capture with edge trigger, sessions, CSV/RAW export and the UX fixes of `plans/done/UX_REVIEW_MAIN_FLOW.md` are in place (`docs/SPEC.md`). Open: protocol decoding through `libsigrokdecode` (decoding is simulated), validation of detection, firmware upload, trigger and capture accuracy on a real board, a signed release (`docs/RELEASE.md`). Deviations: the minimum macOS is 26.4, not 14; the session format is JSON (ADR 0006). The decisions in §5 are recorded as ADRs 0002–0004. The original blueprint follows unchanged below; it predates the plan format and keeps its own section numbering.
+
 ## Implementation Blueprint for Developer Handoff
 
 Version: 1.0  

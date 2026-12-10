@@ -1,5 +1,10 @@
 # UX Review: Haupt-Flow (Start → erste Messung) — 2026-12-10
 
+## Status
+
+Done 2026-12-10, commit `c063533`: all 15 findings implemented; outcome per finding in §"Umsetzung". Not verified on hardware: the edge trigger. This report is written in German, deviating from the English documentation rule (`AGENTS.md` §"Documentation structure"); it is a finished one-off analysis kept as rationale for the UX decisions and is not edited further.
+
+
 Geprüft wurde der Stand im Arbeitsverzeichnis (inklusive der nicht committeten Änderungen an `AppModel`, `WaveformSurface` und Helper). Die App lief als Schema „LogicFlow Demo“ (DemoDebug) auf macOS. Screenshots liegen in [`ux-review-2026-12-10/`](ux-review-2026-12-10/).
 
 ## Annahmen
