@@ -1,0 +1,153 @@
+# Make decoded data understandable, comparable and automatable (LogicFlow 1.x)
+
+## Status
+
+Not started. Drafted 2026-12-10 after the maintainer asked for all thirteen
+features proposed after the 1.0.0 release; waiting for confirmation of this
+plan and of the decisions under "Open questions".
+
+## Problem
+
+LogicFlow 1.0.0 captures and decodes, but the user still does the
+interpretation: they pick one of 112 protocols by hand, read bytes from a
+flat event list, cannot search them, do not learn which chip an address
+belongs to, and cannot compare two captures or catch a timing violation.
+Capture is a fixed window, so a rare event is caught only by luck. The app
+does not update itself, and nothing outside the app (Finder, Shortcuts,
+Homebrew) knows about it.
+
+## Goal
+
+From "I have signals" to "I understand what happened" in as few steps as
+possible, and a Mac app that fits into the user's tools. Each phase ships
+on its own and leaves the app releasable.
+
+## Approach
+
+Thirteen features in seven phases, ordered so later ones build on earlier
+ones. Most phases touch `AppModel`, the inspector and `WaveformSurface`,
+so they run one after another, not in parallel sessions; only phase 7
+(distribution) is independent of the others.
+
+Every phase follows the area rules: additive formats, both copies of the
+app–helper contract, tests against a brute-force reference for anything
+that reads samples, an e2e plan per user-visible flow, and "not verified on
+hardware" where a real analyzer is needed.
+
+## Phases
+
+### Phase 1 — Transactions, terminal and search
+
+- **Transaction view:** the inspector's event list becomes a table of
+  transactions grouped per protocol — I2C from start to stop (address,
+  R/W, bytes, ACK/NACK), SPI per CS# frame (MOSI/MISO bytes), UART per line
+  or idle gap; other decoders fall back to one row per event. CSV export of
+  the table.
+- **Serial terminal:** UART data as text (ASCII with escapes for control
+  bytes), hex toggle.
+- **Search:** a search field over decoded text and bytes (`3C`, `"ERROR"`,
+  `addr:0x48`), results highlighted in the lanes, ⌘G / ⇧⌘G to step.
+
+DoD: the demo capture's I2C, SPI and UART traffic shows as 2 + 1 + 1
+transactions with the expected bytes; searching "Hello" and "3C" finds and
+steps through the hits; unit tests for grouping and search; `e2e/` plan.
+
+### Phase 2 — Device names
+
+A curated, bundled database (JSON, our own text, GPL-compatible) of I2C
+addresses (common sensors, displays, EEPROMs, RTCs) and SPI flash JEDEC IDs,
+with register names where they are well known. Transactions show "0x3C ·
+SSD1306 OLED?" (a question mark where an address is ambiguous) and SPI
+`9F` → "Read JEDEC ID → Winbond W25Q128".
+
+DoD: the demo's 0x3C, 0x48 and JEDEC ID are named; ambiguous addresses
+list their candidates; the database has a schema test.
+
+### Phase 3 — Automatic protocol detection and timing checks
+
+- **Detection:** after a capture, classify each channel from the transition
+  index (idle, clock, PWM, UART-like) and look for I2C start conditions and
+  SPI framing; estimate UART baud rates and snap them to standard values.
+  A banner offers "Looks like I2C on D1/D2 at 100 kHz — Decode" with one
+  click per suggestion.
+- **Timing checks:** per decoded protocol, measured from samples — I2C clock
+  above the mode's limit, UART baud deviation, SPI clock rate, glitches
+  shorter than the shortest bit — shown as warnings in their lane and the
+  inspector.
+
+DoD: on the demo capture, detection suggests UART@115200 on D0, I2C on
+D1/D2, SPI on D3–D6 and PWM on D7, and nothing on unused channels; tests
+against hand-built signals (brute-force reference) including negatives;
+a deliberately off-spec demo variant raises each timing warning.
+
+### Phase 4 — Stacked decoders and live decoding
+
+- **Stacking:** list decoders whose input is another decoder's output
+  (EEPROM on I2C, SD card on SPI, …); "Add decoder on top" in the decoder
+  sheet; the helper stacks them with `srd_inst_stack`.
+- **Live decoding and protocol triggers:** decode chunk by chunk while
+  capturing, in one open libsigrokdecode session in the helper, and stop
+  the capture when a condition matches (text in UART, a write to an
+  address, any decoder warning). This adds a continuous capture mode
+  ("until stopped / until trigger") with a sample budget.
+
+DoD: an EEPROM write in a demo variant decodes through I2C → eeprom24xx;
+in the demo a continuous capture stops on "Hello" with the match centered;
+contract change additive in both copies; ADR for the streaming decode
+contract. Trigger and continuous capture not verified on hardware.
+
+### Phase 5 — Compare captures and copy as image
+
+- **Compare:** pick a second capture from the history (or a session file);
+  it is drawn under the first, aligned at the trigger or a chosen cursor,
+  with the differing spans highlighted and a "next difference" command.
+- **Copy as image:** the visible range or a cursor-bounded section,
+  channels and decoder lanes, as PNG to the pasteboard or a file, in the
+  current appearance.
+
+DoD: comparing two demo captures with one changed byte highlights exactly
+that span (test against a brute-force sample diff); the copied image
+contains the visible lanes at the window's scale.
+
+### Phase 6 — Mac integration
+
+- **Quick Look:** a preview and thumbnail extension for
+  `.logicflowsession` (waveform overview, channel names, decoders) — a new
+  app extension target; ADR.
+- **Shortcuts:** App Intents "Capture", "Decode", "Export CSV/RAW", "Open
+  Session", usable in Shortcuts and Spotlight.
+
+DoD: Finder shows a thumbnail and space-bar preview of a demo session;
+a shortcut captures in demo mode and exports CSV.
+
+### Phase 7 — Distribution
+
+- **Sparkle:** automatic updates from an EdDSA-signed appcast attached to
+  the GitHub release; `scripts/release.sh` generates and signs the appcast
+  entry; "Check for Updates…" in the app menu. New dependency (MIT) and ADR.
+- **Homebrew cask:** `brew install --cask maxnowack/tap/logicflow` from a
+  tap repository, updated by the release procedure.
+
+DoD: a 1.0.x test build offers the newer version and installs it; the cask
+installs the notarized DMG; `docs/RELEASE.md` lists both steps.
+
+## Risks
+
+- Phase 4 changes the capture loop; its trigger behavior can only be shown
+  in demo mode until someone tests on a real analyzer.
+- Detection gives false positives on noisy signals; it only suggests, never
+  decodes on its own, and every suggestion is one click to dismiss.
+- The device database is only as good as its curation; an unknown address
+  shows no name rather than a guess.
+- Sparkle's update key is a new long-lived secret: losing it means users
+  cannot update automatically.
+
+## Open questions
+
+1. Homebrew: own tap repository (`maxnowack/homebrew-tap`) or a pull
+   request to the official homebrew-cask (which usually rejects young
+   projects)?
+2. Sparkle's EdDSA key: generate a new one for LogicFlow and keep it in the
+   login keychain (and a copy in 1Password)?
+3. Releases: one release per finished phase (1.1, 1.2, …), or one release at
+   the end?
